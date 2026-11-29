@@ -1,6 +1,12 @@
-import { AlertCircle, CheckCircle2, Clock, Loader2 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Clock, Loader2 } from 'lucide-react';
 
-export type BadgeStatus = 'Queued' | 'Processing' | 'Completed' | 'Failed' | 'Pending';
+export type BadgeStatus =
+  | 'Queued'
+  | 'Processing'
+  | 'Completed'
+  | 'Partially Completed'
+  | 'Failed'
+  | 'Pending';
 
 interface StatusBadgeProps {
   status: BadgeStatus;
@@ -19,6 +25,11 @@ const STATUS_STYLES: Record<
     wrapper:
       'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60',
     icon: CheckCircle2,
+  },
+  'Partially Completed': {
+    wrapper:
+      'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60',
+    icon: AlertTriangle,
   },
   Processing: {
     wrapper:

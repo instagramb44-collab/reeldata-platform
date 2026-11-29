@@ -12,6 +12,7 @@ import {
   DEMO_JOBS,
   DEMO_NOTIFICATIONS,
 } from './data/demoData';
+import { CompetitorAnalysisPage } from './pages/CompetitorAnalysisPage';
 import { CreatorLookupHistoryPage } from './pages/CreatorLookupHistoryPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { ExportHistoryPage } from './pages/ExportHistoryPage';
@@ -44,6 +45,7 @@ import type {
 const PAGE_TITLES: Record<NavPage, string> = {
   dashboard: 'Dashboard',
   import: 'Import Reels',
+  'competitor-analysis': 'Competitor Analysis',
   'creator-history': 'Creator Lookup History',
   jobs: 'Processing Jobs',
   extracted: 'Extracted Data',
@@ -554,6 +556,10 @@ export default function App() {
               }
               onAddToast={addToast}
             />
+          )}
+
+          {activePage === 'competitor-analysis' && (
+            <CompetitorAnalysisPage onAddToast={addToast} />
           )}
 
           {activePage === 'creator-history' && (

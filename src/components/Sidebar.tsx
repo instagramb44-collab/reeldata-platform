@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Database,
   Download,
   HelpCircle,
@@ -48,6 +49,7 @@ export function Sidebar({
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'import', label: 'Import Reels', icon: UploadCloud },
+    { id: 'competitor-analysis', label: 'Competitor Analysis', icon: BarChart3 },
     { id: 'creator-history', label: 'Creator Lookup History', icon: History },
     {
       id: 'jobs',

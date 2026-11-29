@@ -1,6 +1,7 @@
 export type NavPage =
   | 'dashboard'
   | 'import'
+  | 'competitor-analysis'
   | 'creator-history'
   | 'jobs'
   | 'extracted'
@@ -204,4 +205,60 @@ export interface CreatorLookupHistoryItem {
   profile_url: string | null;
   error: string | null;
   created_at: string;
+}
+
+export type CompetitorAnalysisStatus =
+  | 'queued'
+  | 'processing'
+  | 'completed'
+  | 'partially_completed'
+  | 'failed';
+
+export interface CompetitorProfileStats {
+  username: string;
+  fullName: string | null;
+  profileUrl: string;
+  avatarUrl: string | null;
+  bio: string | null;
+  isVerified: boolean;
+  followersCount: number | null;
+  followingCount: number | null;
+  postsCount: number | null;
+  reelsCount: number | null;
+  totalViews: number | null;
+  totalLikes: number | null;
+  totalComments: number | null;
+  avgViews: number | null;
+  avgLikes: number | null;
+  avgComments: number | null;
+  engagementRate: number | null;
+}
+
+export interface CompetitorReelItem {
+  id: string;
+  shortcode: string;
+  reelUrl: string;
+  thumbnailUrl: string | null;
+  caption: string | null;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  publishedAt: string | null;
+  durationSeconds: number | null;
+}
+
+export interface CompetitorAnalysisRecord {
+  id: string;
+  userId: string | null;
+  targetUsername: string;
+  targetProfileUrl: string;
+  status: CompetitorAnalysisStatus;
+  createdAt: string;
+  updatedAt: string | null;
+  completedAt: string | null;
+  errorMessage: string | null;
+  warningMessage: string | null;
+  profile: CompetitorProfileStats | null;
+  reels: CompetitorReelItem[];
+  reelsCount: number;
 }
