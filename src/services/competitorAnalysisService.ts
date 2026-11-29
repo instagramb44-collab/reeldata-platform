@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabaseClient';
 import { getReelDataApiBaseUrl } from './instagramConnectionService';
-import type { CompetitorAnalysisHistoryItem, CompetitorProfile } from '../types/reeldata';
+import type { CompetitorAnalysisHistoryItem, CompetitorProfile } from '../types/competitorAnalysis';
 
 export class CompetitorAnalysisApiError extends Error {
   status: number;
