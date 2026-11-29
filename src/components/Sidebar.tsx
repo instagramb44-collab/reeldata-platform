@@ -1,5 +1,6 @@
 import {
   Database,
+  ChartNoAxesCombined,
   Download,
   HelpCircle,
   History,
@@ -49,6 +50,7 @@ export function Sidebar({
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'import', label: 'Import Reels', icon: UploadCloud },
     { id: 'creator-history', label: 'Creator Lookup History', icon: History },
+    { id: 'competitor-analysis', label: 'Competitor Analysis', icon: ChartNoAxesCombined },
     {
       id: 'jobs',
       label: 'Processing Jobs',

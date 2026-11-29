@@ -2,6 +2,7 @@ export type NavPage =
   | 'dashboard'
   | 'import'
   | 'creator-history'
+  | 'competitor-analysis'
   | 'jobs'
   | 'extracted'
   | 'exports'
