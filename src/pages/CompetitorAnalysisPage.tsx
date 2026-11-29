@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle, BadgeCheck, CalendarClock, CheckCircle2, Clock3, ExternalLink,
+  AlertCircle, BadgeCheck, CalendarClock, Clock3, ExternalLink,
   Eye, Heart, MessageCircle, RefreshCw, Search, ShieldAlert, Users, Video,
 } from 'lucide-react';
 import { formatShortDate } from '../services/reelDataService';
@@ -27,6 +27,19 @@ function validInstagramUrl(value: string | null | undefined): string | null {
     return url.protocol === 'https:' && ['instagram.com', 'www.instagram.com'].includes(url.hostname)
       ? url.toString()
       : null;
+  } catch {
+    return null;
+  }
+}
+
+function validInstagramMediaUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    const allowed = host === 'cdninstagram.com' || host.endsWith('.cdninstagram.com') ||
+      host === 'fbcdn.net' || host.endsWith('.fbcdn.net');
+    return url.protocol === 'https:' && allowed ? url.toString() : null;
   } catch {
     return null;
   }
@@ -191,7 +204,7 @@ export function CompetitorAnalysisPage({ onAddToast }: CompetitorAnalysisPagePro
         <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
-              {validInstagramUrl(profile.profilePicUrl) ? (
+              {validInstagramMediaUrl(profile.profilePicUrl) ? (
                 <img src={profile.profilePicUrl!} alt="" referrerPolicy="no-referrer" className="w-14 h-14 rounded-full object-cover bg-slate-100 dark:bg-slate-800" />
               ) : (
                 <div className="w-14 h-14 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-lg font-bold">{profile.username.slice(0,1).toUpperCase()}</div>
@@ -226,7 +239,7 @@ export function CompetitorAnalysisPage({ onAddToast }: CompetitorAnalysisPagePro
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {profile.reels.map(reel => (
                   <article key={reel.shortcode} className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-                    {validInstagramUrl(reel.thumbnailUrl) && <img src={reel.thumbnailUrl!} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full aspect-video object-cover bg-slate-100 dark:bg-slate-800" />}
+                    {validInstagramMediaUrl(reel.thumbnailUrl) && <img src={reel.thumbnailUrl!} alt="" referrerPolicy="no-referrer" loading="lazy" className="w-full aspect-video object-cover bg-slate-100 dark:bg-slate-800" />}
                     <div className="p-4 space-y-3">
                       <a href={validInstagramUrl(reel.url) || undefined} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">Open Reel <ExternalLink className="w-3 h-3" /></a>
                       {reel.caption && <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-3">{reel.caption}</p>}
