@@ -46,7 +46,6 @@ interface CompetitorAnalysisPageProps {
 }
 
 type HistoryFilter = 'all' | CompetitorAnalysisStatus;
-type ReelSortKey = 'latest' | 'views' | 'likes' | 'comments';
 
 const HISTORY_ERROR_FALLBACK =
   'Unable to load competitor analysis history. Please try again.';
@@ -146,7 +145,6 @@ export function CompetitorAnalysisPage({
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
   const [historySearch, setHistorySearch] = useState('');
 
-  const [reelSort, setReelSort] = useState<ReelSortKey>('latest');
   const [avatarError, setAvatarError] = useState(false);
 
   const currentUserIdRef = useRef<string | null>(currentUserId);
@@ -494,25 +492,7 @@ export function CompetitorAnalysisPage({
     }
   };
 
-  const sortedReels = useMemo(() => {
-    if (!selectedAnalysis) return [];
-    const list = [...selectedAnalysis.reels];
-    switch (reelSort) {
-      case 'views':
-        return list.sort((a, b) => (b.views ?? -1) - (a.views ?? -1));
-      case 'likes':
-        return list.sort((a, b) => (b.likes ?? -1) - (a.likes ?? -1));
-      case 'comments':
-        return list.sort((a, b) => (b.comments ?? -1) - (a.comments ?? -1));
-      case 'latest':
-      default:
-        return list.sort((a, b) => {
-          const tA = a.publishedAt ? Date.parse(a.publishedAt) || 0 : 0;
-          const tB = b.publishedAt ? Date.parse(b.publishedAt) || 0 : 0;
-          return tB - tA;
-        });
-    }
-  }, [selectedAnalysis, reelSort]);
+  const sortedReels = selectedAnalysis?.reels.slice(0, 2) ?? [];
 
   const statusCounts = useMemo(() => {
     const counts: Record<HistoryFilter, number> = {
@@ -552,58 +532,13 @@ export function CompetitorAnalysisPage({
 
   const statCards = useMemo(() => {
     if (!selectedAnalysis) return [];
-    const p = selectedAnalysis.profile;
-    return [
-      {
-        label: 'Followers',
-        value: formatMetricNumber(p?.followersCount ?? null),
-        subtext:
-          p?.followingCount !== null && p?.followingCount !== undefined
-            ? `Following ${formatMetricNumber(p.followingCount)}`
-            : 'Audience size',
-        icon: Users,
-        accent:
-          'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60',
-      },
-      {
-        label: 'Reels Analyzed',
-        value: formatCompactNumber(
-          p?.reelsCount ?? selectedAnalysis.reels.length
-        ),
-        subtext:
-          p?.postsCount !== null && p?.postsCount !== undefined
-            ? `${formatMetricNumber(p.postsCount)} total profile posts`
-            : 'Extracted Reels sample',
-        icon: Film,
-        accent:
-          'text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/60',
-      },
-      {
-        label: 'Total / Avg Views',
-        value: formatMetricNumber(p?.totalViews ?? null),
-        subtext:
-          p?.avgViews !== null && p?.avgViews !== undefined
-            ? `Avg ${formatMetricNumber(p.avgViews)} views / Reel`
-            : 'Across analyzed Reels',
-        icon: Eye,
-        accent:
-          'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60',
-      },
-      {
-        label: 'Avg Engagement',
-        value:
-          p?.engagementRate !== null && p?.engagementRate !== undefined
-            ? `${p.engagementRate}%`
-            : formatMetricNumber(p?.avgLikes ?? null),
-        subtext:
-          p?.avgLikes !== null || p?.avgComments !== null
-            ? `${formatMetricNumber(p?.avgLikes ?? null)} avg likes · ${formatMetricNumber(p?.avgComments ?? null)} avg comments`
-            : 'Likes & comments per Reel',
-        icon: TrendingUp,
-        accent:
-          'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60',
-      },
-    ];
+    return [{
+      label: 'Followers',
+      value: formatMetricNumber(selectedAnalysis.profile?.followersCount ?? null),
+      subtext: 'Audience size',
+      icon: Users,
+      accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60',
+    }];
   }, [selectedAnalysis]);
 
   if (!isAuthenticated || !currentUserId) {
@@ -1016,27 +951,7 @@ export function CompetitorAnalysisPage({
                   </span>
                 </div>
 
-                {selectedAnalysis.reels.length > 1 && (
-                  <div className="flex items-center gap-2">
-                    <label
-                      htmlFor="competitor-reel-sort"
-                      className="text-xs text-slate-500 dark:text-slate-400"
-                    >
-                      Sort by
-                    </label>
-                    <select
-                      id="competitor-reel-sort"
-                      value={reelSort}
-                      onChange={(e) => setReelSort(e.target.value as ReelSortKey)}
-                      className="h-9 px-3 text-xs font-medium rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                    >
-                      <option value="latest">Newest First</option>
-                      <option value="views">Most Views</option>
-                      <option value="likes">Most Likes</option>
-                      <option value="comments">Most Comments</option>
-                    </select>
-                  </div>
-                )}
+
               </div>
 
               {loadingDetailId === selectedAnalysis.id ? (
@@ -1079,53 +994,19 @@ export function CompetitorAnalysisPage({
                         <div className="space-y-3">
                           <ReelThumbnail reel={reel} />
 
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 truncate">
-                              {reel.shortcode}
-                            </span>
-                            {reel.publishedAt && (
-                              <span className="text-[11px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">
-                                {formatShortDate(reel.publishedAt)}
-                              </span>
-                            )}
-                          </div>
-
-                          <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed min-h-[2.25rem]">
-                            {reel.caption || 'No caption available.'}
-                          </p>
+                          <span className="font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 truncate">
+                            {reel.shortcode}
+                          </span>
                         </div>
 
                         <div className="space-y-3 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                          {/* Engagement Metrics */}
-                          <div className="grid grid-cols-3 gap-2 text-xs">
-                            <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2">
-                              <div className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
-                                <Eye className="w-3 h-3 shrink-0" />
-                                <span>Views</span>
-                              </div>
-                              <div className="mt-0.5 font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                                {formatMetricNumber(reel.views)}
-                              </div>
+                          <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-3 py-3">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
+                              <span>Views for this Reel</span>
                             </div>
-
-                            <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2">
-                              <div className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
-                                <Heart className="w-3 h-3 shrink-0" />
-                                <span>Likes</span>
-                              </div>
-                              <div className="mt-0.5 font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                                {formatMetricNumber(reel.likes)}
-                              </div>
-                            </div>
-
-                            <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-2.5 py-2">
-                              <div className="flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
-                                <MessageCircle className="w-3 h-3 shrink-0" />
-                                <span>Comments</span>
-                              </div>
-                              <div className="mt-0.5 font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                                {formatMetricNumber(reel.comments)}
-                              </div>
+                            <div className="mt-1 font-mono text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                              {reel.views === null ? 'Unavailable' : formatMetricNumber(reel.views)}
                             </div>
                           </div>
 
