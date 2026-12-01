@@ -10,15 +10,12 @@ import {
   ExternalLink,
   Eye,
   Film,
-  Heart,
   History,
   Loader2,
-  MessageCircle,
   RefreshCw,
   Search,
   Sparkles,
   Trash2,
-  TrendingUp,
   Users,
 } from 'lucide-react';
 import { StatusBadge } from '../components/StatusBadge';
@@ -53,7 +50,7 @@ const ANALYSIS_ERROR_FALLBACK =
   'Unable to analyze competitor profile. Please try again.';
 
 function formatMetricNumber(value: number | null): string {
-  if (value === null || Number.isNaN(value)) return '—';
+  if (value === null || Number.isNaN(value)) return 'Unavailable';
   if (value >= 1_000_000) {
     return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
   }
@@ -571,7 +568,7 @@ export function CompetitorAnalysisPage({
                 Competitor Intelligence
               </span>
               <span aria-hidden="true">·</span>
-              <span>Profile metrics, Reels engagement & private analysis history</span>
+              <span>Follower count, latest two Reel views & private analysis history</span>
             </div>
             <h2
               id="competitor-analysis-heading"
@@ -580,7 +577,7 @@ export function CompetitorAnalysisPage({
               Competitor Analysis
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Enter an Instagram competitor&apos;s username or profile URL to inspect their account statistics and recent Reels performance.
+              Enter an Instagram competitor&apos;s username or profile URL to view their follower count and the individual view counts for their two latest Reels.
             </p>
           </div>
         </div>
@@ -943,7 +940,7 @@ export function CompetitorAnalysisPage({
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h3 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
-                    Extracted Reels
+                    Latest Two Reels
                   </h3>
                   <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-mono font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                     {selectedAnalysis.reels.length}{' '}
@@ -1073,7 +1070,7 @@ export function CompetitorAnalysisPage({
               )}
             </div>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Your saved competitor analysis runs. Select any record to inspect its profile metrics and extracted Reels.
+              Your saved competitor analysis runs. Select any record to view its follower count and latest two Reels.
             </p>
           </div>
 
