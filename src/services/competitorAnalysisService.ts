@@ -776,13 +776,19 @@ export function parseCompetitorAnalysisRecord(
     );
   }
 
+  // Supabase history rows store the extracted profile in profile_data.
+  // Keep the API response aliases for live analysis and older records.
   const profileRec =
     asObjectRecord(analysisRec.profile) ||
+    asObjectRecord(analysisRec.profile_data) ||
+    asObjectRecord(analysisRec.profileData) ||
     asObjectRecord(analysisRec.account) ||
     asObjectRecord(analysisRec.creator) ||
     asObjectRecord(analysisRec.competitor) ||
     asObjectRecord(analysisRec.stats) ||
-    (root ? asObjectRecord(root.profile) : null);
+    (root
+      ? asObjectRecord(root.profile) || asObjectRecord(root.profile_data)
+      : null);
 
   const summaryRec =
     asObjectRecord(analysisRec.summary) ||
@@ -836,13 +842,20 @@ export function parseCompetitorAnalysisRecord(
       ? `https://www.instagram.com/${resolvedUsername}/`
       : 'https://www.instagram.com/');
 
+  // Supabase history rows store extracted Reel items in reels_data.
+  // Prefer the canonical reels field when present, then fall back to the
+  // persisted JSONB field and the legacy response shapes.
   const rawReels =
     (Array.isArray(analysisRec.reels) && analysisRec.reels) ||
+    (Array.isArray(analysisRec.reels_data) && analysisRec.reels_data) ||
+    (Array.isArray(analysisRec.reelsData) && analysisRec.reelsData) ||
     (Array.isArray(analysisRec.items) && analysisRec.items) ||
     (Array.isArray(analysisRec.videos) && analysisRec.videos) ||
     (Array.isArray(analysisRec.results) && analysisRec.results) ||
     (profileRec && Array.isArray(profileRec.reels) && profileRec.reels) ||
-    (root && Array.isArray(root.reels) && root.reels) ||
+    (root &&
+      (Array.isArray(root.reels) && root.reels) ||
+      (Array.isArray(root.reels_data) && root.reels_data)) ||
     [];
 
   const reels = rawReels
