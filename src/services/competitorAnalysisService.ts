@@ -856,7 +856,7 @@ export function parseCompetitorAnalysisRecord(
 
   const followersCount = pickNullableNumber(
     [profileRec, summaryRec, analysisRec],
-    ['followersCount', 'followers_count', 'followers']
+    ['followersCount', 'followerCount', 'followers_count', 'follower_count', 'followers']
   );
   const followingCount = pickNullableNumber(
     [profileRec, summaryRec, analysisRec],
