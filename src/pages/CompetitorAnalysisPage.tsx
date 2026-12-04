@@ -70,6 +70,16 @@ function formatDuration(seconds: number | null): string | null {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+function formatPublishedAt(value: string | null): string {
+  if (!value) return 'Unavailable';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return 'Unavailable';
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date);
+}
+
 function getInitials(nameOrUsername: string): string {
   const cleaned = nameOrUsername.replace(/^@+/, '').trim();
   if (!cleaned) return 'IG';
@@ -1004,6 +1014,15 @@ export function CompetitorAnalysisPage({
                             </div>
                             <div className="mt-1 font-mono text-lg font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                               {reel.views === null ? 'Unavailable' : formatMetricNumber(reel.views)}
+                            </div>
+                          </div>
+                          <div className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 px-3 py-3">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                              <span>Published</span>
+                            </div>
+                            <div className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                              {formatPublishedAt(reel.publishedAt)}
                             </div>
                           </div>
 
