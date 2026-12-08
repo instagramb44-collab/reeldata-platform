@@ -234,7 +234,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     }));
 
     try {
-      const result = await runInstagramPublishedDate(row.reelUrl);
+      const result = await runInstagramPublishedDate(row.reelUrl, row.username);
       setPubRunResults((previous) => ({
         ...previous,
         [row.id]: {
