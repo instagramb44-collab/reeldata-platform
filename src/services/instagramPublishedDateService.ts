@@ -32,6 +32,7 @@ function getErrorMessage(payload: unknown, fallback: string): string {
  */
 export async function runInstagramPublishedDate(
   reelUrl: string,
+  username: string,
   signal?: AbortSignal
 ): Promise<InstagramPublishedDateResult> {
   const accessToken = await getAuthenticatedPlatformAccessToken();
@@ -43,7 +44,7 @@ export async function runInstagramPublishedDate(
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ reelUrl }),
+      body: JSON.stringify({ reelUrl, username }),
       cache: 'no-store',
       signal,
     }
