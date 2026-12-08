@@ -23,6 +23,7 @@ import {
   parseInstagramReelUrl,
 } from '../services/reelDataService';
 import { validateInstagramProfileUrl } from '../services/reelProfileService';
+import { runInstagramPublishedDate } from '../services/instagramPublishedDateService';
 import type {
   CompetitorAnalysisRecord,
   NavPage,
@@ -218,12 +219,54 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
   const [rankingFilter, setRankingFilter] = useState<RankingFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('default');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [pubRunLoadingIds, setPubRunLoadingIds] = useState<Set<string>>(() => new Set());
+  const [pubRunResults, setPubRunResults] = useState<Record<string, { publishedDate: string | null; error: string | null }>>({});
 
   const currentUserIdRef = useRef<string | null>(currentUserId);
   const abortRef = useRef<AbortController | null>(null);
   const prevUserIdRef = useRef<string | null>(currentUserId);
 
   currentUserIdRef.current = currentUserId;
+
+  const handlePubRun = async (row: ReelsResearchRow) => {
+    if (!row.reelUrl || pubRunLoadingIds.has(row.id)) return;
+
+    setPubRunLoadingIds((previous) => new Set(previous).add(row.id));
+    setPubRunResults((previous) => ({
+      ...previous,
+      [row.id]: { publishedDate: previous[row.id]?.publishedDate ?? null, error: null },
+    }));
+
+    try {
+      const result = await runInstagramPublishedDate(row.reelUrl);
+      setPubRunResults((previous) => ({
+        ...previous,
+        [row.id]: {
+          publishedDate: result.publishedDate,
+          error: result.publishedDate
+            ? null
+            : 'Instagram did not return a publication date.',
+        },
+      }));
+    } catch (err) {
+      setPubRunResults((previous) => ({
+        ...previous,
+        [row.id]: {
+          publishedDate: previous[row.id]?.publishedDate ?? null,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Unable to extract the Reel publication date.',
+        },
+      }));
+    } finally {
+      setPubRunLoadingIds((previous) => {
+        const next = new Set(previous);
+        next.delete(row.id);
+        return next;
+      });
+    }
+  };
 
   useEffect(() => {
     if (prevUserIdRef.current !== currentUserId) {
@@ -236,6 +279,8 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
       setRankingFilter('all');
       setSortKey('default');
       setSortDir('desc');
+      setPubRunLoadingIds(new Set());
+      setPubRunResults({});
     }
   }, [currentUserId]);
 
@@ -858,15 +903,35 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                           )}
                         </td>
 
-                        <td className="py-3.5 px-5 font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
-                          {formattedPublishedDate === 'Unavailable' ? (
-                            <span className="font-sans text-slate-400 dark:text-slate-500">
-                              Unavailable
+                        <td className="py-3.5 px-5 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="font-mono tabular-nums"
+                              title={pubRunResults[row.id]?.publishedDate ?? row.publishedAt ?? undefined}
+                            >
+                              {formatPublishedDate(
+                                pubRunResults[row.id]?.publishedDate ?? row.publishedAt
+                              )}
                             </span>
-                          ) : (
-                            <span title={row.publishedAt ?? undefined}>
-                              {formattedPublishedDate}
-                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handlePubRun(row)}
+                              disabled={!row.reelUrl || pubRunLoadingIds.has(row.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50 disabled:cursor-not-allowed"
+                              title="Extract the actual Instagram Reel publication date"
+                            >
+                              {pubRunLoadingIds.has(row.id) ? (
+                                <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                              ) : (
+                                <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                              )}
+                              Pub Run
+                            </button>
+                          </div>
+                          {pubRunResults[row.id]?.error && (
+                            <p className="mt-1 max-w-[260px] whitespace-normal text-[11px] text-rose-600 dark:text-rose-400">
+                              {pubRunResults[row.id].error}
+                            </p>
                           )}
                         </td>
 
