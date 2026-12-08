@@ -151,15 +151,11 @@ function flattenCompetitorReels(
       const shortcode =
         urlShortcode || (!isSyntheticId ? rawShortcode : '') || '';
 
-      const safeReelUrl =
-        (reel.reelUrl && reel.reelUrl !== 'https://www.instagram.com/'
-          ? validateInstagramProfileUrl(reel.reelUrl)
-          : null) ??
-        (shortcode
-          ? validateInstagramProfileUrl(
-              `https://www.instagram.com/reel/${encodeURIComponent(shortcode)}/`
-            )
-          : null);
+      // Always send the canonical Reel path expected by the backend validator.
+      // Do not use the profile-URL validator here: a Reel URL is not a profile URL.
+      const safeReelUrl = shortcode
+        ? `https://www.instagram.com/reel/${encodeURIComponent(shortcode)}/`
+        : null;
 
       const displayUrl = safeReelUrl
         ? safeReelUrl
