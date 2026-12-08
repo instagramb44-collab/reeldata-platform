@@ -41,6 +41,7 @@ interface ReelsResearchRow {
   reelUrl: string | null;
   displayUrl: string | null;
   views: number | null;
+  publishedAt: string | null;
   viewsToFollowersRatio: number | null;
   sortTimestamp: number;
 }
@@ -75,6 +76,23 @@ function formatMetricNumber(value: number | null): string {
     return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
   }
   return formatCompactNumber(value);
+}
+
+function formatPublishedDate(value: string | null): string {
+  if (!value) return 'Unavailable';
+  const trimmed = value.trim();
+  if (!trimmed) return 'Unavailable';
+
+  const parsed = new Date(trimmed);
+  if (!Number.isFinite(parsed.getTime())) {
+    return 'Unavailable';
+  }
+
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(parsed);
 }
 
 function compareNullableNumbers(
@@ -155,6 +173,11 @@ function flattenCompetitorReels(
           ? reel.views
           : null;
 
+      const publishedAt =
+        typeof reel.publishedAt === 'string' && reel.publishedAt.trim()
+          ? reel.publishedAt.trim()
+          : null;
+
       const viewsToFollowersRatio =
         views !== null &&
         followersCount !== null &&
@@ -171,6 +194,7 @@ function flattenCompetitorReels(
         reelUrl: safeReelUrl,
         displayUrl,
         views,
+        publishedAt,
         viewsToFollowersRatio,
         sortTimestamp: analysisTs,
       });
@@ -250,25 +274,45 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
         return;
       }
 
-      // If any saved non-failed analysis summary omitted reels despite reelsCount > 0,
+      // If any saved non-failed analysis summary omitted reels or Reel publication dates,
       // hydrate its full details using the existing Competitor Analysis detail endpoint.
       const itemsNeedingDetails = items.filter(
         (item) =>
           item.status !== 'failed' &&
-          item.reels.length === 0 &&
-          item.reelsCount > 0
+          ((item.reels.length === 0 && item.reelsCount > 0) ||
+            (item.reels.length > 0 &&
+              item.reels.some((reel) => !reel.publishedAt)))
       );
 
       let hydratedItems = items;
       if (itemsNeedingDetails.length > 0) {
-        const detailResults = await Promise.allSettled(
-          itemsNeedingDetails.map((item) =>
-            fetchCompetitorAnalysisById(item.id, {
-              signal: controller.signal,
-              expectedUserId: currentUserId,
-            })
-          )
-        );
+        const detailMap = new Map<string, CompetitorAnalysisRecord>();
+        const batchSize = 5;
+
+        for (let i = 0; i < itemsNeedingDetails.length; i += batchSize) {
+          if (
+            controller.signal.aborted ||
+            currentUserIdRef.current !== currentUserId
+          ) {
+            return;
+          }
+
+          const batch = itemsNeedingDetails.slice(i, i + batchSize);
+          const detailResults = await Promise.allSettled(
+            batch.map((item) =>
+              fetchCompetitorAnalysisById(item.id, {
+                signal: controller.signal,
+                expectedUserId: currentUserId,
+              })
+            )
+          );
+
+          detailResults.forEach((result) => {
+            if (result.status === 'fulfilled') {
+              detailMap.set(result.value.id, result.value);
+            }
+          });
+        }
 
         if (
           controller.signal.aborted ||
@@ -277,17 +321,15 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
           return;
         }
 
-        const detailMap = new Map<string, CompetitorAnalysisRecord>();
-        detailResults.forEach((result) => {
-          if (result.status === 'fulfilled') {
-            detailMap.set(result.value.id, result.value);
-          }
-        });
-
         if (detailMap.size > 0) {
-          hydratedItems = items.map(
-            (item) => detailMap.get(item.id) ?? item
-          );
+          hydratedItems = items.map((item) => {
+            const detailed = detailMap.get(item.id);
+            if (!detailed) return item;
+            if (detailed.reels.length === 0 && item.reels.length > 0) {
+              return item;
+            }
+            return detailed;
+          });
         }
       }
 
@@ -723,7 +765,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                     <th
                       scope="col"
                       aria-sort={getAriaSort('views')}
-                      className="py-3.5 px-5 text-right whitespace-nowrap"
+                      className="py-3.5 px-4 text-right whitespace-nowrap"
                     >
                       <button
                         type="button"
@@ -733,6 +775,9 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                         <span>Views</span>
                         {renderSortIcon('views')}
                       </button>
+                    </th>
+                    <th scope="col" className="py-3.5 px-5 whitespace-nowrap">
+                      Published Date
                     </th>
                     {rankingFilter === 'views-to-followers-ratio' && (
                       <th
@@ -746,82 +791,99 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-                  {filteredAndSortedRows.map((row) => (
-                    <tr
-                      key={row.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <td className="py-3.5 px-5 whitespace-nowrap">
-                        {row.reelUrl && row.displayUrl ? (
-                          <a
-                            href={row.reelUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 font-mono text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline max-w-[280px]"
-                            title={row.reelUrl}
-                          >
-                            <span className="truncate">{row.displayUrl}</span>
-                            <ExternalLink
-                              className="w-3.5 h-3.5 shrink-0"
-                              aria-hidden="true"
-                            />
-                          </a>
-                        ) : (
-                          <span className="text-xs text-slate-400 dark:text-slate-500">
-                            Unavailable
-                          </span>
-                        )}
-                      </td>
+                  {filteredAndSortedRows.map((row) => {
+                    const formattedPublishedDate = formatPublishedDate(
+                      row.publishedAt
+                    );
+                    return (
+                      <tr
+                        key={row.id}
+                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                      >
+                        <td className="py-3.5 px-5 whitespace-nowrap">
+                          {row.reelUrl && row.displayUrl ? (
+                            <a
+                              href={row.reelUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 font-mono text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline max-w-[280px]"
+                              title={row.reelUrl}
+                            >
+                              <span className="truncate">{row.displayUrl}</span>
+                              <ExternalLink
+                                className="w-3.5 h-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                            </a>
+                          ) : (
+                            <span className="text-xs text-slate-400 dark:text-slate-500">
+                              Unavailable
+                            </span>
+                          )}
+                        </td>
 
-                      <td className="py-3.5 px-4 text-xs font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                        @{row.username}
-                      </td>
+                        <td className="py-3.5 px-4 text-xs font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                          @{row.username}
+                        </td>
 
-                      <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
-                        {row.followersCount === null ? (
-                          <span className="font-sans text-slate-400 dark:text-slate-500">
-                            Unavailable
-                          </span>
-                        ) : (
-                          <span title={formatCompactNumber(row.followersCount)}>
-                            {formatMetricNumber(row.followersCount)}
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
-                        {row.shortcode || (
-                          <span className="font-sans font-normal text-slate-400 dark:text-slate-500">
-                            Unavailable
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-5 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
-                        {row.views === null ? (
-                          <span className="font-sans text-slate-400 dark:text-slate-500">
-                            Unavailable
-                          </span>
-                        ) : (
-                          <span title={formatCompactNumber(row.views)}>
-                            {formatMetricNumber(row.views)}
-                          </span>
-                        )}
-                      </td>
-
-                      {rankingFilter === 'views-to-followers-ratio' && (
-                        <td className="py-3.5 px-5 text-right font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums whitespace-nowrap">
-                          {row.viewsToFollowersRatio === null ? (
-                            <span className="font-sans font-normal text-slate-400 dark:text-slate-500">
+                        <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                          {row.followersCount === null ? (
+                            <span className="font-sans text-slate-400 dark:text-slate-500">
                               Unavailable
                             </span>
                           ) : (
-                            `${row.viewsToFollowersRatio.toFixed(2)}%`
+                            <span title={formatCompactNumber(row.followersCount)}>
+                              {formatMetricNumber(row.followersCount)}
+                            </span>
                           )}
                         </td>
-                      )}
-                    </tr>
-                  ))}
+
+                        <td className="py-3.5 px-4 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
+                          {row.shortcode || (
+                            <span className="font-sans font-normal text-slate-400 dark:text-slate-500">
+                              Unavailable
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                          {row.views === null ? (
+                            <span className="font-sans text-slate-400 dark:text-slate-500">
+                              Unavailable
+                            </span>
+                          ) : (
+                            <span title={formatCompactNumber(row.views)}>
+                              {formatMetricNumber(row.views)}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-5 font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                          {formattedPublishedDate === 'Unavailable' ? (
+                            <span className="font-sans text-slate-400 dark:text-slate-500">
+                              Unavailable
+                            </span>
+                          ) : (
+                            <span title={row.publishedAt ?? undefined}>
+                              {formattedPublishedDate}
+                            </span>
+                          )}
+                        </td>
+
+                        {rankingFilter === 'views-to-followers-ratio' && (
+                          <td className="py-3.5 px-5 text-right font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums whitespace-nowrap">
+                            {row.viewsToFollowersRatio === null ? (
+                              <span className="font-sans font-normal text-slate-400 dark:text-slate-500">
+                                Unavailable
+                              </span>
+                            ) : (
+                              `${row.viewsToFollowersRatio.toFixed(2)}%`
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
