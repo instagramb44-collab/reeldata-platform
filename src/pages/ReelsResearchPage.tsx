@@ -191,7 +191,6 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [usernameFilter, setUsernameFilter] = useState<string>('all');
   const [rankingFilter, setRankingFilter] = useState<RankingFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('default');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
@@ -210,7 +209,6 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
       setHistoryItems([]);
       setError(null);
       setSearchQuery('');
-      setUsernameFilter('all');
       setRankingFilter('all');
       setSortKey('default');
       setSortDir('desc');
@@ -330,46 +328,17 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     [historyItems]
   );
 
-  const uniqueUsernames = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const row of allRows) {
-      const key = row.username.toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, row.username);
-      }
-    }
-    return Array.from(map.values()).sort((a, b) =>
-      a.localeCompare(b, undefined, { sensitivity: 'base' })
-    );
-  }, [allRows]);
-
-  useEffect(() => {
-    if (
-      usernameFilter !== 'all' &&
-      !uniqueUsernames.some(
-        (u) => u.toLowerCase() === usernameFilter.toLowerCase()
-      )
-    ) {
-      setUsernameFilter('all');
-    }
-  }, [uniqueUsernames, usernameFilter]);
-
   const { filteredAndSortedRows, excludedUnavailableCount } = useMemo(() => {
     const rawQ = searchQuery.trim().toLowerCase();
     const normalizedUsernameQ = rawQ.replace(/^@+/, '');
 
     const baseFiltered = allRows.filter((row) => {
-      const matchesUserFilter =
-        usernameFilter === 'all' ||
-        row.username.toLowerCase() === usernameFilter.toLowerCase();
-
-      const matchesSearch =
+      return (
         !rawQ ||
         row.username.toLowerCase().includes(normalizedUsernameQ) ||
         row.shortcode.toLowerCase().includes(rawQ) ||
-        (row.reelUrl?.toLowerCase().includes(rawQ) ?? false);
-
-      return matchesUserFilter && matchesSearch;
+        (row.reelUrl?.toLowerCase().includes(rawQ) ?? false)
+      );
     });
 
     const rankingEligible = baseFiltered.filter((row) => {
@@ -448,7 +417,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
       filteredAndSortedRows: rankingEligible,
       excludedUnavailableCount: 0,
     };
-  }, [allRows, searchQuery, usernameFilter, rankingFilter, sortKey, sortDir]);
+  }, [allRows, searchQuery, rankingFilter, sortKey, sortDir]);
 
   const handleSort = (key: Exclude<SortKey, 'default'>) => {
     if (sortKey === key) {
@@ -492,15 +461,12 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
 
   const handleResetAllFilters = () => {
     setSearchQuery('');
-    setUsernameFilter('all');
     setRankingFilter('all');
     setSortKey('default');
   };
 
   const hasActiveFilters =
-    Boolean(searchQuery.trim()) ||
-    usernameFilter !== 'all' ||
-    rankingFilter !== 'all';
+    Boolean(searchQuery.trim()) || rankingFilter !== 'all';
 
   if (!isAuthenticated || !currentUserId) {
     return (
@@ -559,94 +525,60 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
           </button>
         </div>
 
-        {/* Search, Ranking Filter & Username Filter Bar */}
-        <div className="flex flex-col gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <div className="relative flex-1 min-w-0 lg:max-w-sm">
-              <Search
-                className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search username or Reel shortcode..."
-                aria-label="Search username or Reel shortcode"
-                autoComplete="off"
-                spellCheck={false}
-                className="w-full h-9 pl-9 pr-8 text-sm rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                  aria-label="Clear search"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {uniqueUsernames.length > 0 && (
-                <select
-                  value={usernameFilter}
-                  onChange={(e) => setUsernameFilter(e.target.value)}
-                  aria-label="Filter by username"
-                  className="h-9 px-3 text-xs font-medium rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
-                >
-                  <option value="all">All Usernames ({uniqueUsernames.length})</option>
-                  {uniqueUsernames.map((uname) => (
-                    <option key={uname} value={uname}>
-                      @{uname}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              {hasActiveFilters && (
-                <button
-                  type="button"
-                  onClick={handleResetAllFilters}
-                  className="h-9 px-3 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-                >
-                  Reset Filters
-                </button>
-              )}
-            </div>
+        {/* Search & Ranking Filter Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <div className="relative flex-1 min-w-0 sm:max-w-sm">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search username or Reel shortcode..."
+              aria-label="Search username or Reel shortcode"
+              autoComplete="off"
+              spellCheck={false}
+              className="w-full h-9 pl-9 pr-8 text-sm rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {/* Ranking Filter Controls */}
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Filter:
-            </span>
-            <div
-              role="group"
-              aria-label="Ranking filter"
-              className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 overflow-x-auto max-w-full"
+            <select
+              value={rankingFilter}
+              onChange={(e) =>
+                handleRankingFilterChange(e.target.value as RankingFilter)
+              }
+              aria-label="Filter Reels"
+              className="h-9 px-3 text-xs font-medium rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
             >
-              {RANKING_FILTER_OPTIONS.map((option) => {
-                const isSelected = rankingFilter === option.id;
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => handleRankingFilterChange(option.id)}
-                    aria-pressed={isSelected}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                      isSelected
-                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
+              {RANKING_FILTER_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleResetAllFilters}
+                className="h-9 px-3 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
         </div>
       </section>
@@ -736,7 +668,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
                 {excludedUnavailableCount > 0 && rankingFilter !== 'all'
                   ? 'Matching Reels do not have the required numeric views or follower counts for this ranking filter.'
-                  : 'No Reels matched your current search or username filter.'}
+                  : 'No Reels matched your current search or filter.'}
               </p>
               <button
                 type="button"
