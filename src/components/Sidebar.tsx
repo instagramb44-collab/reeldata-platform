@@ -2,6 +2,7 @@ import {
   BarChart3,
   Database,
   Download,
+  Film,
   HelpCircle,
   History,
   LayoutDashboard,
@@ -50,6 +51,7 @@ export function Sidebar({
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'import', label: 'Import Reels', icon: UploadCloud },
     { id: 'competitor-analysis', label: 'Competitor Analysis', icon: BarChart3 },
+    { id: 'reels-research', label: 'Reels Research', icon: Film },
     { id: 'creator-history', label: 'Creator Lookup History', icon: History },
     {
       id: 'jobs',

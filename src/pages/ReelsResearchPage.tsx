@@ -1,0 +1,774 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  BarChart3,
+  ExternalLink,
+  Film,
+  Loader2,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import {
+  CompetitorAnalysisError,
+  fetchCompetitorAnalysisById,
+  fetchCompetitorAnalysisHistory,
+} from '../services/competitorAnalysisService';
+import {
+  formatCompactNumber,
+  parseInstagramReelUrl,
+} from '../services/reelDataService';
+import { validateInstagramProfileUrl } from '../services/reelProfileService';
+import type {
+  CompetitorAnalysisRecord,
+  NavPage,
+} from '../types/reeldata';
+
+interface ReelsResearchPageProps {
+  onNavigate?: (page: NavPage) => void;
+}
+
+interface ReelsResearchRow {
+  id: string;
+  analysisId: string;
+  username: string;
+  followersCount: number | null;
+  shortcode: string;
+  reelUrl: string | null;
+  displayUrl: string | null;
+  views: number | null;
+  sortTimestamp: number;
+}
+
+type SortKey = 'default' | 'username' | 'followers' | 'views';
+type SortDirection = 'asc' | 'desc';
+
+const HISTORY_ERROR_FALLBACK =
+  'Unable to load Competitor Analysis results. Please try again.';
+
+function formatMetricNumber(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return 'Unavailable';
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (value >= 10_000) {
+    return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  }
+  return formatCompactNumber(value);
+}
+
+function compareNullableNumbers(
+  a: number | null,
+  b: number | null,
+  dir: SortDirection
+): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return dir === 'asc' ? a - b : b - a;
+}
+
+function flattenCompetitorReels(
+  analyses: CompetitorAnalysisRecord[]
+): ReelsResearchRow[] {
+  const rows: ReelsResearchRow[] = [];
+
+  for (const analysis of analyses) {
+    if (!analysis.reels || analysis.reels.length === 0) {
+      continue;
+    }
+
+    const rawUsername = (
+      analysis.profile?.username ||
+      analysis.targetUsername ||
+      ''
+    )
+      .replace(/^@+/, '')
+      .trim();
+    const username = rawUsername || 'unknown';
+
+    const rawFollowers = analysis.profile?.followersCount;
+    const followersCount =
+      rawFollowers !== undefined &&
+      rawFollowers !== null &&
+      Number.isFinite(rawFollowers)
+        ? rawFollowers
+        : null;
+
+    const analysisTs =
+      Date.parse(analysis.completedAt || analysis.createdAt) || 0;
+
+    analysis.reels.forEach((reel, index) => {
+      const parsedFromUrl = reel.reelUrl
+        ? parseInstagramReelUrl(reel.reelUrl)
+        : null;
+      const urlShortcode =
+        parsedFromUrl?.valid && parsedFromUrl.shortcode
+          ? parsedFromUrl.shortcode
+          : '';
+
+      const rawShortcode = reel.shortcode?.trim() || '';
+      const isSyntheticId = /^reel-\d+$/i.test(rawShortcode);
+      const shortcode =
+        urlShortcode || (!isSyntheticId ? rawShortcode : '') || '';
+
+      const safeReelUrl =
+        (reel.reelUrl && reel.reelUrl !== 'https://www.instagram.com/'
+          ? validateInstagramProfileUrl(reel.reelUrl)
+          : null) ??
+        (shortcode
+          ? validateInstagramProfileUrl(
+              `https://www.instagram.com/reel/${encodeURIComponent(shortcode)}/`
+            )
+          : null);
+
+      const displayUrl = safeReelUrl
+        ? safeReelUrl
+            .replace(/^https?:\/\/(www\.)?/i, '')
+            .replace(/\/+$/, '')
+        : null;
+
+      const views =
+        reel.views !== undefined &&
+        reel.views !== null &&
+        Number.isFinite(reel.views)
+          ? reel.views
+          : null;
+
+      rows.push({
+        id: `${analysis.id}::${reel.id || shortcode || index}::${index}`,
+        analysisId: analysis.id,
+        username,
+        followersCount,
+        shortcode,
+        reelUrl: safeReelUrl,
+        displayUrl,
+        views,
+        sortTimestamp: analysisTs,
+      });
+    });
+  }
+
+  return rows;
+}
+
+export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
+  const { isAuthenticated, user } = useAuth();
+  const currentUserId = user?.id ?? null;
+
+  const [historyItems, setHistoryItems] = useState<CompetitorAnalysisRecord[]>(
+    []
+  );
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [usernameFilter, setUsernameFilter] = useState<string>('all');
+  const [sortKey, setSortKey] = useState<SortKey>('default');
+  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+
+  const currentUserIdRef = useRef<string | null>(currentUserId);
+  const abortRef = useRef<AbortController | null>(null);
+  const prevUserIdRef = useRef<string | null>(currentUserId);
+
+  currentUserIdRef.current = currentUserId;
+
+  useEffect(() => {
+    if (prevUserIdRef.current !== currentUserId) {
+      prevUserIdRef.current = currentUserId;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setHistoryItems([]);
+      setError(null);
+      setSearchQuery('');
+      setUsernameFilter('all');
+      setSortKey('default');
+      setSortDir('desc');
+    }
+  }, [currentUserId]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
+
+  const loadHistory = useCallback(async () => {
+    if (!isAuthenticated || !currentUserId) {
+      setHistoryItems([]);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const items = await fetchCompetitorAnalysisHistory(200, {
+        signal: controller.signal,
+        expectedUserId: currentUserId,
+      });
+
+      if (
+        controller.signal.aborted ||
+        currentUserIdRef.current !== currentUserId
+      ) {
+        return;
+      }
+
+      // If any saved non-failed analysis summary omitted reels despite reelsCount > 0,
+      // hydrate its full details using the existing Competitor Analysis detail endpoint.
+      const itemsNeedingDetails = items.filter(
+        (item) =>
+          item.status !== 'failed' &&
+          item.reels.length === 0 &&
+          item.reelsCount > 0
+      );
+
+      let hydratedItems = items;
+      if (itemsNeedingDetails.length > 0) {
+        const detailResults = await Promise.allSettled(
+          itemsNeedingDetails.map((item) =>
+            fetchCompetitorAnalysisById(item.id, {
+              signal: controller.signal,
+              expectedUserId: currentUserId,
+            })
+          )
+        );
+
+        if (
+          controller.signal.aborted ||
+          currentUserIdRef.current !== currentUserId
+        ) {
+          return;
+        }
+
+        const detailMap = new Map<string, CompetitorAnalysisRecord>();
+        detailResults.forEach((result) => {
+          if (result.status === 'fulfilled') {
+            detailMap.set(result.value.id, result.value);
+          }
+        });
+
+        if (detailMap.size > 0) {
+          hydratedItems = items.map(
+            (item) => detailMap.get(item.id) ?? item
+          );
+        }
+      }
+
+      setHistoryItems(hydratedItems);
+    } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return;
+      }
+
+      const msg =
+        err instanceof CompetitorAnalysisError
+          ? err.message
+          : HISTORY_ERROR_FALLBACK;
+      setError(msg);
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
+    }
+  }, [isAuthenticated, currentUserId]);
+
+  useEffect(() => {
+    void loadHistory();
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, [loadHistory]);
+
+  const allRows = useMemo(
+    () => flattenCompetitorReels(historyItems),
+    [historyItems]
+  );
+
+  const uniqueUsernames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of allRows) {
+      const key = row.username.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, row.username);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: 'base' })
+    );
+  }, [allRows]);
+
+  useEffect(() => {
+    if (
+      usernameFilter !== 'all' &&
+      !uniqueUsernames.some(
+        (u) => u.toLowerCase() === usernameFilter.toLowerCase()
+      )
+    ) {
+      setUsernameFilter('all');
+    }
+  }, [uniqueUsernames, usernameFilter]);
+
+  const filteredAndSortedRows = useMemo(() => {
+    const rawQ = searchQuery.trim().toLowerCase();
+    const normalizedUsernameQ = rawQ.replace(/^@+/, '');
+
+    const filtered = allRows.filter((row) => {
+      const matchesUserFilter =
+        usernameFilter === 'all' ||
+        row.username.toLowerCase() === usernameFilter.toLowerCase();
+
+      const matchesSearch =
+        !rawQ ||
+        row.username.toLowerCase().includes(normalizedUsernameQ) ||
+        row.shortcode.toLowerCase().includes(rawQ) ||
+        (row.reelUrl?.toLowerCase().includes(rawQ) ?? false);
+
+      return matchesUserFilter && matchesSearch;
+    });
+
+    if (sortKey === 'default') {
+      return filtered;
+    }
+
+    return [...filtered].sort((a, b) => {
+      if (sortKey === 'username') {
+        const cmp = a.username.localeCompare(b.username, undefined, {
+          sensitivity: 'base',
+        });
+        return sortDir === 'asc' ? cmp : -cmp;
+      }
+      if (sortKey === 'followers') {
+        return compareNullableNumbers(
+          a.followersCount,
+          b.followersCount,
+          sortDir
+        );
+      }
+      if (sortKey === 'views') {
+        return compareNullableNumbers(a.views, b.views, sortDir);
+      }
+      return 0;
+    });
+  }, [allRows, searchQuery, usernameFilter, sortKey, sortDir]);
+
+  const handleSort = (key: Exclude<SortKey, 'default'>) => {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir(key === 'username' ? 'asc' : 'desc');
+    }
+  };
+
+  const renderSortIcon = (key: Exclude<SortKey, 'default'>) => {
+    if (sortKey !== key) {
+      return (
+        <ArrowUpDown className="w-3 h-3 text-slate-400" aria-hidden="true" />
+      );
+    }
+    return sortDir === 'asc' ? (
+      <ArrowUp
+        className="w-3 h-3 text-indigo-600 dark:text-indigo-400"
+        aria-hidden="true"
+      />
+    ) : (
+      <ArrowDown
+        className="w-3 h-3 text-indigo-600 dark:text-indigo-400"
+        aria-hidden="true"
+      />
+    );
+  };
+
+  const getAriaSort = (
+    key: Exclude<SortKey, 'default'>
+  ): 'ascending' | 'descending' | 'none' => {
+    if (sortKey !== key) return 'none';
+    return sortDir === 'asc' ? 'ascending' : 'descending';
+  };
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) || usernameFilter !== 'all';
+
+  if (!isAuthenticated || !currentUserId) {
+    return (
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-8 text-center space-y-3">
+        <div className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+          <AlertCircle className="w-5 h-5" />
+        </div>
+        <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-white">
+          Sign in required
+        </h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+          Your Reels Research records are private to your authenticated ReelData account.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Controls Card */}
+      <section
+        aria-labelledby="reels-research-heading"
+        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div className="space-y-1 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2
+                id="reels-research-heading"
+                className="font-display text-xl font-semibold text-slate-900 dark:text-white tracking-tight"
+              >
+                Reels Research
+              </h2>
+              {!loading && !error && (
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-mono font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  {allRows.length} {allRows.length === 1 ? 'reel' : 'reels'}
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Research Instagram Reels collected from your Competitor Analysis history.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadHistory()}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <RefreshCw
+              className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        {/* Search & Username Filter Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <div className="relative flex-1 min-w-0 sm:max-w-sm">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search username or Reel shortcode..."
+              aria-label="Search username or Reel shortcode"
+              autoComplete="off"
+              spellCheck={false}
+              className="w-full h-9 pl-9 pr-8 text-sm rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {uniqueUsernames.length > 0 && (
+              <select
+                value={usernameFilter}
+                onChange={(e) => setUsernameFilter(e.target.value)}
+                aria-label="Filter by username"
+                className="h-9 px-3 text-xs font-medium rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              >
+                <option value="all">All Usernames ({uniqueUsernames.length})</option>
+                {uniqueUsernames.map((uname) => (
+                  <option key={uname} value={uname}>
+                    @{uname}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setUsernameFilter('all');
+                }}
+                className="h-9 px-3 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content Card */}
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 overflow-hidden">
+        {loading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-6 space-y-4"
+          >
+            <div className="flex items-center gap-2.5 text-sm font-medium text-indigo-700 dark:text-indigo-300">
+              <Loader2 className="w-4 h-4 animate-spin shrink-0 text-indigo-600 dark:text-indigo-400" />
+              <span>Loading collected Reels from Competitor Analysis history...</span>
+            </div>
+            <div className="space-y-2.5 animate-pulse" aria-hidden="true">
+              {Array.from({ length: 4 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="h-11 rounded-xl bg-slate-100 dark:bg-slate-800/70"
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!loading && error && (
+          <div className="p-6">
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-sm text-rose-700 dark:text-rose-300"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                <span>{error}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadHistory()}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-rose-600 text-white hover:bg-rose-700 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Try Again</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!loading && !error && allRows.length === 0 && (
+          <div className="py-16 px-6 text-center space-y-3">
+            <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+              <Film className="w-5 h-5" />
+            </div>
+            <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              No Reels collected yet
+            </h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+              No Competitor Analysis results found yet. Run an analysis from the Competitor Analysis page to see your Reels here.
+            </p>
+            {onNavigate && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('competitor-analysis')}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 transition-colors"
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Go to Competitor Analysis</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {!loading &&
+          !error &&
+          allRows.length > 0 &&
+          filteredAndSortedRows.length === 0 && (
+            <div className="py-14 px-6 text-center space-y-3">
+              <div className="w-11 h-11 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto">
+                <Search className="w-5 h-5" />
+              </div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                No matching Reels found
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                No Reels matched your current search or username filter.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setUsernameFilter('all');
+                }}
+                className="px-3.5 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                Reset Filters
+              </button>
+            </div>
+          )}
+
+        {!loading && !error && filteredAndSortedRows.length > 0 && (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <th scope="col" className="py-3.5 px-5 min-w-[230px]">
+                      Reel URL
+                    </th>
+                    <th
+                      scope="col"
+                      aria-sort={getAriaSort('username')}
+                      className="py-3.5 px-4 whitespace-nowrap"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSort('username')}
+                        className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-slate-200 transition-colors"
+                      >
+                        <span>Username</span>
+                        {renderSortIcon('username')}
+                      </button>
+                    </th>
+                    <th
+                      scope="col"
+                      aria-sort={getAriaSort('followers')}
+                      className="py-3.5 px-4 text-right whitespace-nowrap"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSort('followers')}
+                        className="inline-flex items-center justify-end gap-1 hover:text-slate-900 dark:hover:text-slate-200 ml-auto transition-colors"
+                      >
+                        <span>Followers</span>
+                        {renderSortIcon('followers')}
+                      </button>
+                    </th>
+                    <th scope="col" className="py-3.5 px-4 whitespace-nowrap">
+                      Shortcode
+                    </th>
+                    <th
+                      scope="col"
+                      aria-sort={getAriaSort('views')}
+                      className="py-3.5 px-5 text-right whitespace-nowrap"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSort('views')}
+                        className="inline-flex items-center justify-end gap-1 hover:text-slate-900 dark:hover:text-slate-200 ml-auto transition-colors"
+                      >
+                        <span>Views</span>
+                        {renderSortIcon('views')}
+                      </button>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                  {filteredAndSortedRows.map((row) => (
+                    <tr
+                      key={row.id}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-3.5 px-5 whitespace-nowrap">
+                        {row.reelUrl && row.displayUrl ? (
+                          <a
+                            href={row.reelUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 font-mono text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 hover:underline max-w-[280px]"
+                            title={row.reelUrl}
+                          >
+                            <span className="truncate">{row.displayUrl}</span>
+                            <ExternalLink
+                              className="w-3.5 h-3.5 shrink-0"
+                              aria-hidden="true"
+                            />
+                          </a>
+                        ) : (
+                          <span className="text-xs text-slate-400 dark:text-slate-500">
+                            Unavailable
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-xs font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                        @{row.username}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                        {row.followersCount === null ? (
+                          <span className="font-sans text-slate-400 dark:text-slate-500">
+                            Unavailable
+                          </span>
+                        ) : (
+                          <span title={formatCompactNumber(row.followersCount)}>
+                            {formatMetricNumber(row.followersCount)}
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
+                        {row.shortcode || (
+                          <span className="font-sans font-normal text-slate-400 dark:text-slate-500">
+                            Unavailable
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-5 text-right font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                        {row.views === null ? (
+                          <span className="font-sans text-slate-400 dark:text-slate-500">
+                            Unavailable
+                          </span>
+                        ) : (
+                          <span title={formatCompactNumber(row.views)}>
+                            {formatMetricNumber(row.views)}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              <span>
+                Showing {filteredAndSortedRows.length} of {allRows.length}{' '}
+                {allRows.length === 1 ? 'Reel' : 'Reels'}
+              </span>
+              {sortKey !== 'default' && (
+                <button
+                  type="button"
+                  onClick={() => setSortKey('default')}
+                  className="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                >
+                  Reset sort order
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -22,6 +22,7 @@ import { ImportReelsPage } from './pages/ImportReelsPage';
 import { InstagramConnectionPage } from './pages/InstagramConnectionPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProcessingJobsPage } from './pages/ProcessingJobsPage';
+import { ReelsResearchPage } from './pages/ReelsResearchPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SignupPage } from './pages/SignupPage';
@@ -46,6 +47,7 @@ const PAGE_TITLES: Record<NavPage, string> = {
   dashboard: 'Dashboard',
   import: 'Import Reels',
   'competitor-analysis': 'Competitor Analysis',
+  'reels-research': 'Reels Research',
   'creator-history': 'Creator Lookup History',
   jobs: 'Processing Jobs',
   extracted: 'Extracted Data',
@@ -55,6 +57,11 @@ const PAGE_TITLES: Record<NavPage, string> = {
 };
 
 const SETTINGS_STORAGE_KEY = 'reeldata_settings_v1';
+const ACTIVE_PAGE_STORAGE_KEY = 'reeldata_active_page_v1';
+
+function isValidNavPage(value: string | null): value is NavPage {
+  return Boolean(value && Object.prototype.hasOwnProperty.call(PAGE_TITLES, value));
+}
 
 type AuthView = 'login' | 'signup' | 'forgot-password';
 
@@ -72,7 +79,17 @@ export default function App() {
   } = useAuth();
 
   const [authView, setAuthView] = useState<AuthView>('login');
-  const [activePage, setActivePage] = useState<NavPage>('dashboard');
+  const [activePage, setActivePage] = useState<NavPage>(() => {
+    try {
+      const savedPage = sessionStorage.getItem(ACTIVE_PAGE_STORAGE_KEY);
+      if (isValidNavPage(savedPage)) {
+        return savedPage;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 'dashboard';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -123,10 +140,22 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(ACTIVE_PAGE_STORAGE_KEY, activePage);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activePage]);
+
   const prevUserIdRef = useRef<string | null>(null);
   useEffect(() => {
     const currentId = user?.id ?? null;
-    if (currentId && prevUserIdRef.current !== currentId) {
+    if (
+      currentId &&
+      prevUserIdRef.current !== null &&
+      prevUserIdRef.current !== currentId
+    ) {
       setActivePage('dashboard');
     }
     if (!currentId && prevUserIdRef.current !== null) {
@@ -140,6 +169,11 @@ export default function App() {
       setMobileMenuOpen(false);
       setHelpOpen(false);
       setActivePage('dashboard');
+      try {
+        sessionStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
     }
     prevUserIdRef.current = currentId;
   }, [user?.id]);
@@ -408,6 +442,7 @@ export default function App() {
 
     try {
       localStorage.removeItem(SETTINGS_STORAGE_KEY);
+      sessionStorage.removeItem(ACTIVE_PAGE_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -560,6 +595,10 @@ export default function App() {
 
           {activePage === 'competitor-analysis' && (
             <CompetitorAnalysisPage onAddToast={addToast} />
+          )}
+
+          {activePage === 'reels-research' && (
+            <ReelsResearchPage onNavigate={setActivePage} />
           )}
 
           {activePage === 'creator-history' && (
