@@ -49,6 +49,8 @@ interface ReelsResearchRow {
 }
 
 type SortKey = 'default' | 'username' | 'followers' | 'views';
+type PubRunOutcome = 'completed' | 'unavailable' | 'failed';
+type PubRunQueueStatus = 'waiting' | 'processing' | PubRunOutcome;
 type SortDirection = 'asc' | 'desc';
 type RankingFilter =
   | 'all'
@@ -218,6 +220,10 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [pubRunLoadingIds, setPubRunLoadingIds] = useState<Set<string>>(() => new Set());
   const [pubRunResults, setPubRunResults] = useState<Record<string, { publishedDate: string | null; error: string | null }>>({});
+  const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(() => new Set());
+  const [queueStatuses, setQueueStatuses] = useState<Record<string, PubRunQueueStatus>>({});
+  const [queueRunning, setQueueRunning] = useState(false);
+  const [queueProgress, setQueueProgress] = useState({ completed: 0, total: 0 });
 
   const currentUserIdRef = useRef<string | null>(currentUserId);
   const abortRef = useRef<AbortController | null>(null);
@@ -225,8 +231,8 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
 
   currentUserIdRef.current = currentUserId;
 
-  const handlePubRun = async (row: ReelsResearchRow) => {
-    if (!row.reelUrl || pubRunLoadingIds.has(row.id)) return;
+  const handlePubRun = async (row: ReelsResearchRow): Promise<PubRunOutcome> => {
+    if (!row.reelUrl || pubRunLoadingIds.has(row.id)) return 'failed';
 
     setPubRunLoadingIds((previous) => new Set(previous).add(row.id));
     setPubRunResults((previous) => ({
@@ -244,7 +250,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
             error: 'Instagram did not return a publication date.',
           },
         }));
-        return;
+        return 'unavailable';
       }
 
       // Persist the verified Pub Run date in the user's existing analysis history.
@@ -271,6 +277,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
         ...previous,
         [row.id]: { publishedDate: result.publishedDate, error: null },
       }));
+      return 'completed';
     } catch (err) {
       setPubRunResults((previous) => ({
         ...previous,
@@ -282,6 +289,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
               : 'Unable to extract the Reel publication date.',
         },
       }));
+      return 'failed';
     } finally {
       setPubRunLoadingIds((previous) => {
         const next = new Set(previous);
@@ -289,6 +297,55 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
         return next;
       });
     }
+  };
+
+  const handleBulkPubRun = async () => {
+    const rowsToRun = allRows.filter((row) => selectedRowIds.has(row.id) && row.reelUrl);
+    if (queueRunning || rowsToRun.length === 0) return;
+
+    setQueueRunning(true);
+    setQueueProgress({ completed: 0, total: rowsToRun.length });
+    setQueueStatuses((previous) => ({
+      ...previous,
+      ...Object.fromEntries(rowsToRun.map((row) => [row.id, 'waiting' as const])),
+    }));
+
+    let completed = 0;
+    try {
+      // Reuse the existing Pub Run action and run exactly one Reel at a time.
+      for (const row of rowsToRun) {
+        setQueueStatuses((previous) => ({ ...previous, [row.id]: 'processing' }));
+        const outcome = await handlePubRun(row);
+        setQueueStatuses((previous) => ({ ...previous, [row.id]: outcome }));
+        completed += 1;
+        setQueueProgress({ completed, total: rowsToRun.length });
+      }
+    } finally {
+      setQueueRunning(false);
+    }
+  };
+
+  const toggleRowSelection = (rowId: string, checked: boolean) => {
+    setSelectedRowIds((previous) => {
+      const next = new Set(previous);
+      if (checked) next.add(rowId);
+      else next.delete(rowId);
+      return next;
+    });
+  };
+
+  const allVisibleSelected = filteredAndSortedRows.length > 0 &&
+    filteredAndSortedRows.every((row) => selectedRowIds.has(row.id));
+
+  const handleSelectVisible = (checked: boolean) => {
+    setSelectedRowIds((previous) => {
+      const next = new Set(previous);
+      filteredAndSortedRows.forEach((row) => {
+        if (row.reelUrl && checked) next.add(row.id);
+        else next.delete(row.id);
+      });
+      return next;
+    });
   };
 
   useEffect(() => {
@@ -304,6 +361,10 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
       setSortDir('desc');
       setPubRunLoadingIds(new Set());
       setPubRunResults({});
+      setSelectedRowIds(new Set());
+      setQueueStatuses({});
+      setQueueRunning(false);
+      setQueueProgress({ completed: 0, total: 0 });
     }
   }, [currentUserId]);
 
@@ -635,6 +696,25 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
           </button>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/60 px-3.5 py-3">
+          <div className="text-xs text-slate-600 dark:text-slate-300">
+            {queueRunning ? (
+              <span className="font-semibold text-indigo-700 dark:text-indigo-300">Pub Run queue: {queueProgress.completed} of {queueProgress.total} processed. Working sequentially...</span>
+            ) : (
+              <span>{selectedRowIds.size} Reels selected. Select multiple rows and run their publication dates together.</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {selectedRowIds.size > 0 && !queueRunning && (
+              <button type="button" onClick={() => setSelectedRowIds(new Set())} className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800">Clear selection</button>
+            )}
+            <button type="button" onClick={() => void handleBulkPubRun()} disabled={queueRunning || selectedRowIds.size === 0} className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">
+              {queueRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              {queueRunning ? 'Running queue...' : `Run Pub Dates (${selectedRowIds.size})`}
+            </button>
+          </div>
+        </div>
+
         {/* Search & Ranking Filter Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
           <div className="relative flex-1 min-w-0 sm:max-w-sm">
@@ -796,6 +876,9 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <th scope="col" className="py-3.5 px-3 w-10">
+                      <input type="checkbox" aria-label="Select all visible Reels" checked={allVisibleSelected} onChange={(event) => handleSelectVisible(event.target.checked)} disabled={queueRunning || filteredAndSortedRows.every((row) => !row.reelUrl)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50" />
+                    </th>
                     <th scope="col" className="py-3.5 px-5 min-w-[230px]">
                       Reel URL
                     </th>
@@ -868,6 +951,9 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                         key={row.id}
                         className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                       >
+                        <td className="py-3.5 px-3">
+                          <input type="checkbox" aria-label={`Select Reel ${row.shortcode || row.username}`} checked={selectedRowIds.has(row.id)} onChange={(event) => toggleRowSelection(row.id, event.target.checked)} disabled={!row.reelUrl || queueRunning} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50" />
+                        </td>
                         <td className="py-3.5 px-5 whitespace-nowrap">
                           {row.reelUrl && row.displayUrl ? (
                             <a
@@ -939,7 +1025,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                             <button
                               type="button"
                               onClick={() => void handlePubRun(row)}
-                              disabled={!row.reelUrl || pubRunLoadingIds.has(row.id)}
+                              disabled={!row.reelUrl || pubRunLoadingIds.has(row.id) || queueRunning}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50 disabled:cursor-not-allowed"
                               title="Extract the actual Instagram Reel publication date"
                             >
@@ -950,6 +1036,11 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                               )}
                               Pub Run
                             </button>
+                            {queueStatuses[row.id] && (
+                              <span className={`text-[10px] font-semibold ${queueStatuses[row.id] === 'completed' ? 'text-emerald-600 dark:text-emerald-400' : queueStatuses[row.id] === 'failed' ? 'text-rose-600 dark:text-rose-400' : queueStatuses[row.id] === 'unavailable' ? 'text-amber-600 dark:text-amber-400' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                                {queueStatuses[row.id] === 'processing' ? 'Processing' : queueStatuses[row.id].charAt(0).toUpperCase() + queueStatuses[row.id].slice(1)}
+                              </span>
+                            )}
                           </div>
                           {pubRunResults[row.id]?.error && (
                             <p className="mt-1 max-w-[260px] whitespace-normal text-[11px] text-rose-600 dark:text-rose-400">
