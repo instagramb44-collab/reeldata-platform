@@ -334,9 +334,6 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     });
   };
 
-  const allVisibleSelected = filteredAndSortedRows.length > 0 &&
-    filteredAndSortedRows.every((row) => selectedRowIds.has(row.id));
-
   const handleSelectVisible = (checked: boolean) => {
     setSelectedRowIds((previous) => {
       const next = new Set(previous);
@@ -589,6 +586,9 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
       excludedUnavailableCount: 0,
     };
   }, [allRows, searchQuery, rankingFilter, sortKey, sortDir]);
+
+  const allVisibleSelected = filteredAndSortedRows.length > 0 &&
+    filteredAndSortedRows.every((row) => selectedRowIds.has(row.id));
 
   const handleSort = (key: Exclude<SortKey, 'default'>) => {
     if (sortKey === key) {
