@@ -979,9 +979,6 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                   {filteredAndSortedRows.map((row) => {
                     const pubRunState = pubRunTaskStates[`${row.analysisId}::${row.shortcode}`];
                     const pubRunBusy = pubRunState?.status === 'waiting' || pubRunState?.status === 'processing';
-                    const formattedPublishedDate = formatPublishedDate(
-                      pubRunState?.publishedDate ?? row.publishedAt
-                    );
                     return (
                       <tr
                         key={row.id}
