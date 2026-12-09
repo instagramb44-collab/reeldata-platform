@@ -17,6 +17,7 @@ import {
   CompetitorAnalysisError,
   fetchCompetitorAnalysisById,
   fetchCompetitorAnalysisHistory,
+  saveCompetitorReelPublishedDate,
 } from '../services/competitorAnalysisService';
 import {
   formatCompactNumber,
@@ -235,14 +236,40 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
 
     try {
       const result = await runInstagramPublishedDate(row.reelUrl, row.username);
+      if (!result.publishedDate) {
+        setPubRunResults((previous) => ({
+          ...previous,
+          [row.id]: {
+            publishedDate: previous[row.id]?.publishedDate ?? null,
+            error: 'Instagram did not return a publication date.',
+          },
+        }));
+        return;
+      }
+
+      // Persist the verified Pub Run date in the user's existing analysis history.
+      await saveCompetitorReelPublishedDate(
+        row.analysisId,
+        row.shortcode,
+        result.publishedDate
+      );
+      setHistoryItems((previous) =>
+        previous.map((analysis) =>
+          analysis.id !== row.analysisId
+            ? analysis
+            : {
+                ...analysis,
+                reels: analysis.reels.map((reel) =>
+                  reel.shortcode !== row.shortcode
+                    ? reel
+                    : { ...reel, publishedAt: result.publishedDate }
+                ),
+              }
+        )
+      );
       setPubRunResults((previous) => ({
         ...previous,
-        [row.id]: {
-          publishedDate: result.publishedDate,
-          error: result.publishedDate
-            ? null
-            : 'Instagram did not return a publication date.',
-        },
+        [row.id]: { publishedDate: result.publishedDate, error: null },
       }));
     } catch (err) {
       setPubRunResults((previous) => ({
