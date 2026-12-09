@@ -17,14 +17,17 @@ import {
   CompetitorAnalysisError,
   fetchCompetitorAnalysisById,
   fetchCompetitorAnalysisHistory,
-  saveCompetitorReelPublishedDate,
 } from '../services/competitorAnalysisService';
 import {
   formatCompactNumber,
   parseInstagramReelUrl,
 } from '../services/reelDataService';
 import { validateInstagramProfileUrl } from '../services/reelProfileService';
-import { runInstagramPublishedDate } from '../services/instagramPublishedDateService';
+import {
+  createPubRunTask,
+  fetchPubRunTasks,
+  type PubRunTask,
+} from '../services/pubRunTaskService';
 import type {
   CompetitorAnalysisRecord,
   NavPage,
@@ -49,8 +52,6 @@ interface ReelsResearchRow {
 }
 
 type SortKey = 'default' | 'username' | 'followers' | 'views';
-type PubRunOutcome = 'completed' | 'unavailable' | 'failed';
-type PubRunQueueStatus = 'waiting' | 'processing' | PubRunOutcome;
 type SortDirection = 'asc' | 'desc';
 type RankingFilter =
   | 'all'
@@ -218,12 +219,10 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
   const [rankingFilter, setRankingFilter] = useState<RankingFilter>('all');
   const [sortKey, setSortKey] = useState<SortKey>('default');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
-  const [pubRunLoadingIds, setPubRunLoadingIds] = useState<Set<string>>(() => new Set());
-  const [pubRunResults, setPubRunResults] = useState<Record<string, { publishedDate: string | null; error: string | null }>>({});
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(() => new Set());
-  const [queueStatuses, setQueueStatuses] = useState<Record<string, PubRunQueueStatus>>({});
-  const [queueRunning, setQueueRunning] = useState(false);
-  const [queueProgress, setQueueProgress] = useState({ completed: 0, total: 0 });
+  const [pubRunTasks, setPubRunTasks] = useState<PubRunTask[]>([]);
+  const [queueSubmitting, setQueueSubmitting] = useState(false);
+  const queueRunning = pubRunTasks.some((task) => task.status === 'queued' || task.status === 'processing');
 
   const currentUserIdRef = useRef<string | null>(currentUserId);
   const abortRef = useRef<AbortController | null>(null);
@@ -231,98 +230,43 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
 
   currentUserIdRef.current = currentUserId;
 
-  const handlePubRun = async (row: ReelsResearchRow): Promise<PubRunOutcome> => {
-    if (!row.reelUrl || pubRunLoadingIds.has(row.id)) return 'failed';
-
-    setPubRunLoadingIds((previous) => new Set(previous).add(row.id));
-    setPubRunResults((previous) => ({
-      ...previous,
-      [row.id]: { publishedDate: previous[row.id]?.publishedDate ?? null, error: null },
-    }));
-
+  const enqueuePubRunTask = async (rows: ReelsResearchRow[]) => {
+    if (rows.length === 0) return;
+    setQueueSubmitting(true);
     try {
-      const result = await runInstagramPublishedDate(row.reelUrl, row.username);
-      if (!result.publishedDate) {
-        setPubRunResults((previous) => ({
-          ...previous,
-          [row.id]: {
-            publishedDate: previous[row.id]?.publishedDate ?? null,
-            error: 'Instagram did not return a publication date.',
-          },
-        }));
-        return 'unavailable';
-      }
-
-      // Persist the verified Pub Run date in the user's existing analysis history.
-      await saveCompetitorReelPublishedDate(
-        row.analysisId,
-        row.shortcode,
-        result.publishedDate
-      );
-      setHistoryItems((previous) =>
-        previous.map((analysis) =>
-          analysis.id !== row.analysisId
-            ? analysis
-            : {
-                ...analysis,
-                reels: analysis.reels.map((reel) =>
-                  reel.shortcode !== row.shortcode
-                    ? reel
-                    : { ...reel, publishedAt: result.publishedDate }
-                ),
-              }
-        )
-      );
-      setPubRunResults((previous) => ({
-        ...previous,
-        [row.id]: { publishedDate: result.publishedDate, error: null },
-      }));
-      return 'completed';
+      const task = await createPubRunTask(rows.map((row) => ({
+        analysisId: row.analysisId,
+        shortcode: row.shortcode,
+        reelUrl: row.reelUrl || '',
+        username: row.username,
+      })));
+      setPubRunTasks((previous) => [
+        task,
+        ...previous.filter((existing) => existing.id !== task.id),
+      ]);
+      setSelectedRowIds(new Set());
     } catch (err) {
-      setPubRunResults((previous) => ({
-        ...previous,
-        [row.id]: {
-          publishedDate: previous[row.id]?.publishedDate ?? null,
-          error:
-            err instanceof Error
-              ? err.message
-              : 'Unable to extract the Reel publication date.',
-        },
-      }));
-      return 'failed';
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to start the Pub Run task. Please try again.'
+      );
     } finally {
-      setPubRunLoadingIds((previous) => {
-        const next = new Set(previous);
-        next.delete(row.id);
-        return next;
-      });
+      setQueueSubmitting(false);
     }
   };
 
+  const handlePubRun = async (row: ReelsResearchRow) => {
+    if (!row.reelUrl || queueRunning || queueSubmitting) return;
+    await enqueuePubRunTask([row]);
+  };
+
   const handleBulkPubRun = async () => {
-    const rowsToRun = allRows.filter((row) => selectedRowIds.has(row.id) && row.reelUrl);
-    if (queueRunning || rowsToRun.length === 0) return;
-
-    setQueueRunning(true);
-    setQueueProgress({ completed: 0, total: rowsToRun.length });
-    setQueueStatuses((previous) => ({
-      ...previous,
-      ...Object.fromEntries(rowsToRun.map((row) => [row.id, 'waiting' as const])),
-    }));
-
-    let completed = 0;
-    try {
-      // Reuse the existing Pub Run action and run exactly one Reel at a time.
-      for (const row of rowsToRun) {
-        setQueueStatuses((previous) => ({ ...previous, [row.id]: 'processing' }));
-        const outcome = await handlePubRun(row);
-        setQueueStatuses((previous) => ({ ...previous, [row.id]: outcome }));
-        completed += 1;
-        setQueueProgress({ completed, total: rowsToRun.length });
-      }
-    } finally {
-      setQueueRunning(false);
-    }
+    const rowsToRun = allRows.filter(
+      (row) => selectedRowIds.has(row.id) && row.reelUrl
+    );
+    if (queueRunning || queueSubmitting || rowsToRun.length === 0) return;
+    await enqueuePubRunTask(rowsToRun);
   };
 
   const toggleRowSelection = (rowId: string, checked: boolean) => {
@@ -356,12 +300,9 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
       setRankingFilter('all');
       setSortKey('default');
       setSortDir('desc');
-      setPubRunLoadingIds(new Set());
-      setPubRunResults({});
       setSelectedRowIds(new Set());
-      setQueueStatuses({});
-      setQueueRunning(false);
-      setQueueProgress({ completed: 0, total: 0 });
+      setPubRunTasks([]);
+      setQueueSubmitting(false);
     }
   }, [currentUserId]);
 
@@ -491,10 +432,103 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     };
   }, [loadHistory]);
 
+  // Task state is restored from the server whenever this page is opened again.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) {
+      setPubRunTasks([]);
+      return;
+    }
+
+    let cancelled = false;
+    fetchPubRunTasks(20)
+      .then((tasks) => {
+        if (!cancelled && currentUserIdRef.current === currentUserId) {
+          setPubRunTasks(tasks);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('[Pub Run] Unable to restore task history:', err);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, currentUserId]);
+
+  // Poll only while this page is mounted. The actual scraper loop runs on the
+  // backend, so navigating away or closing this tab does not cancel the task.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId || !queueRunning) return;
+
+    let cancelled = false;
+    const pollTasks = async () => {
+      try {
+        const tasks = await fetchPubRunTasks(20);
+        if (!cancelled && currentUserIdRef.current === currentUserId) {
+          setPubRunTasks(tasks);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.warn('[Pub Run] Task status refresh failed:', err);
+        }
+      }
+    };
+
+    const timer = window.setInterval(() => void pollTasks(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isAuthenticated, currentUserId, queueRunning]);
+
   const allRows = useMemo(
     () => flattenCompetitorReels(historyItems),
     [historyItems]
   );
+
+  const pubRunTaskStates = useMemo(() => {
+    const states: Record<string, {
+      status: 'waiting' | 'processing' | 'completed' | 'unavailable' | 'failed';
+      publishedDate: string | null;
+      error: string | null;
+    }> = {};
+
+    // Tasks are returned newest first. Keep the newest status for each Reel.
+    for (const task of pubRunTasks) {
+      for (const item of task.items || []) {
+        const metadata = task.request_metadata?.item_metadata?.[item.normalized_url];
+        if (!metadata) continue;
+
+        const targets = metadata.analysisTargets?.length
+          ? metadata.analysisTargets
+          : [{ analysisId: metadata.analysisId, shortcode: metadata.shortcode }];
+
+        const extracted = item.result?.extracted_data;
+        const status =
+          item.status === 'pending' ? 'waiting' :
+          item.status === 'processing' ? 'processing' :
+          item.status === 'completed'
+            ? (extracted?.status === 'unavailable' ? 'unavailable' : 'completed')
+            : 'failed';
+
+        for (const target of targets) {
+          const key = `${target.analysisId}::${target.shortcode}`;
+          if (states[key]) continue;
+          states[key] = {
+            status,
+            publishedDate:
+              typeof extracted?.publishedDate === 'string'
+                ? extracted.publishedDate
+                : null,
+            error: item.error_message || null,
+          };
+        }
+      }
+    }
+    return states;
+  }, [pubRunTasks]);
 
   const { filteredAndSortedRows, excludedUnavailableCount } = useMemo(() => {
     const rawQ = searchQuery.trim().toLowerCase();
@@ -708,9 +742,9 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
             {selectedRowIds.size > 0 && !queueRunning && (
               <button type="button" onClick={() => setSelectedRowIds(new Set())} className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800">Clear selection</button>
             )}
-            <button type="button" onClick={() => void handleBulkPubRun()} disabled={queueRunning || selectedRowIds.size === 0} className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">
-              {queueRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-              {queueRunning ? 'Running queue...' : `Run Pub Dates (${selectedRowIds.size})`}
+            <button type="button" onClick={() => void handleBulkPubRun()} disabled={queueRunning || queueSubmitting || selectedRowIds.size === 0} className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">
+              {queueRunning || queueSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              {queueSubmitting ? 'Queueing task...' : queueRunning ? 'Running on server...' : `Run Pub Dates (${selectedRowIds.size})`}
             </button>
           </div>
         </div>
@@ -943,8 +977,10 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                   {filteredAndSortedRows.map((row) => {
+                    const pubRunState = pubRunTaskStates[`${row.analysisId}::${row.shortcode}`];
+                    const pubRunBusy = pubRunState?.status === 'waiting' || pubRunState?.status === 'processing';
                     const formattedPublishedDate = formatPublishedDate(
-                      row.publishedAt
+                      pubRunState?.publishedDate ?? row.publishedAt
                     );
                     return (
                       <tr
@@ -1016,35 +1052,35 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                           <div className="flex items-center gap-2">
                             <span
                               className="font-mono tabular-nums"
-                              title={pubRunResults[row.id]?.publishedDate ?? row.publishedAt ?? undefined}
+                              title={pubRunState?.publishedDate ?? row.publishedAt ?? undefined}
                             >
                               {formatPublishedDate(
-                                pubRunResults[row.id]?.publishedDate ?? row.publishedAt
+                                pubRunState?.publishedDate ?? row.publishedAt
                               )}
                             </span>
                             <button
                               type="button"
                               onClick={() => void handlePubRun(row)}
-                              disabled={!row.reelUrl || pubRunLoadingIds.has(row.id) || queueRunning}
+                              disabled={!row.reelUrl || pubRunBusy || queueRunning || queueSubmitting}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50 disabled:cursor-not-allowed"
                               title="Extract the actual Instagram Reel publication date"
                             >
-                              {pubRunLoadingIds.has(row.id) ? (
+                              {pubRunBusy ? (
                                 <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
                               ) : (
                                 <RefreshCw className="w-3 h-3" aria-hidden="true" />
                               )}
                               Pub Run
                             </button>
-                            {queueStatuses[row.id] && (
-                              <span className={`text-[10px] font-semibold ${queueStatuses[row.id] === 'completed' ? 'text-emerald-600 dark:text-emerald-400' : queueStatuses[row.id] === 'failed' ? 'text-rose-600 dark:text-rose-400' : queueStatuses[row.id] === 'unavailable' ? 'text-amber-600 dark:text-amber-400' : 'text-indigo-600 dark:text-indigo-400'}`}>
-                                {queueStatuses[row.id] === 'processing' ? 'Processing' : queueStatuses[row.id].charAt(0).toUpperCase() + queueStatuses[row.id].slice(1)}
+                            {pubRunState && (
+                              <span className={`text-[10px] font-semibold ${pubRunState.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' : pubRunState.status === 'failed' ? 'text-rose-600 dark:text-rose-400' : pubRunState.status === 'unavailable' ? 'text-amber-600 dark:text-amber-400' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                                {pubRunState.status === 'processing' ? 'Processing' : pubRunState.status === 'waiting' ? 'Waiting' : pubRunState.status.charAt(0).toUpperCase() + pubRunState.status.slice(1)}
                               </span>
                             )}
                           </div>
-                          {pubRunResults[row.id]?.error && (
+                          {pubRunState?.error && pubRunState.status === 'failed' && (
                             <p className="mt-1 max-w-[260px] whitespace-normal text-[11px] text-rose-600 dark:text-rose-400">
-                              {pubRunResults[row.id].error}
+                              {pubRunState.error}
                             </p>
                           )}
                         </td>
