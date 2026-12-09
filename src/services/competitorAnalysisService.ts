@@ -1146,6 +1146,22 @@ export async function fetchCompetitorAnalysisById(
   return record;
 }
 
+export async function saveCompetitorReelPublishedDate(
+  analysisId: string,
+  shortcode: string,
+  publishedAt: string
+): Promise<void> {
+  const baseUrl = getReelDataApiBaseUrl();
+  await fetchJsonWithPlatformAuth(
+    `${baseUrl}/api/competitor-analysis/${encodeURIComponent(analysisId)}/reels/${encodeURIComponent(shortcode)}/published-date`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ publishedAt }),
+      cache: 'no-store',
+    }
+  );
+}
+
 export async function analyzeCompetitorProfile(
   rawInput: string,
   options?: {
