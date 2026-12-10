@@ -223,6 +223,18 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
   const [pubRunTasks, setPubRunTasks] = useState<PubRunTask[]>([]);
   const [queueSubmitting, setQueueSubmitting] = useState(false);
   const queueRunning = pubRunTasks.some((task) => task.status === 'queued' || task.status === 'processing');
+  const queueProgress = useMemo(() => {
+    const activeTasks = pubRunTasks.filter(
+      (task) => task.status === 'queued' || task.status === 'processing'
+    );
+    return activeTasks.reduce(
+      (progress, task) => ({
+        completed: progress.completed + (Number(task.completed_items) || 0),
+        total: progress.total + (Number(task.total_items) || 0),
+      }),
+      { completed: 0, total: 0 }
+    );
+  }, [pubRunTasks]);
 
   const currentUserIdRef = useRef<string | null>(currentUserId);
   const abortRef = useRef<AbortController | null>(null);
