@@ -15,7 +15,6 @@ import {
 import { useAuth } from '../context/AuthContext';
 import {
   CompetitorAnalysisError,
-  fetchCompetitorAnalysisById,
   fetchCompetitorAnalysisHistory,
 } from '../services/competitorAnalysisService';
 import {
@@ -353,66 +352,10 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
         return;
       }
 
-      // If any saved non-failed analysis summary omitted reels or Reel publication dates,
-      // hydrate its full details using the existing Competitor Analysis detail endpoint.
-      const itemsNeedingDetails = items.filter(
-        (item) =>
-          item.status !== 'failed' &&
-          ((item.reels.length === 0 && item.reelsCount > 0) ||
-            (item.reels.length > 0 &&
-              item.reels.some((reel) => !reel.publishedAt)))
-      );
-
-      let hydratedItems = items;
-      if (itemsNeedingDetails.length > 0) {
-        const detailMap = new Map<string, CompetitorAnalysisRecord>();
-        const batchSize = 5;
-
-        for (let i = 0; i < itemsNeedingDetails.length; i += batchSize) {
-          if (
-            controller.signal.aborted ||
-            currentUserIdRef.current !== currentUserId
-          ) {
-            return;
-          }
-
-          const batch = itemsNeedingDetails.slice(i, i + batchSize);
-          const detailResults = await Promise.allSettled(
-            batch.map((item) =>
-              fetchCompetitorAnalysisById(item.id, {
-                signal: controller.signal,
-                expectedUserId: currentUserId,
-              })
-            )
-          );
-
-          detailResults.forEach((result) => {
-            if (result.status === 'fulfilled') {
-              detailMap.set(result.value.id, result.value);
-            }
-          });
-        }
-
-        if (
-          controller.signal.aborted ||
-          currentUserIdRef.current !== currentUserId
-        ) {
-          return;
-        }
-
-        if (detailMap.size > 0) {
-          hydratedItems = items.map((item) => {
-            const detailed = detailMap.get(item.id);
-            if (!detailed) return item;
-            if (detailed.reels.length === 0 && item.reels.length > 0) {
-              return item;
-            }
-            return detailed;
-          });
-        }
-      }
-
-      setHistoryItems(hydratedItems);
+      // Render the saved history immediately. Missing publication dates are
+      // handled by the explicit Pub Run workflow; they must not trigger one
+      // detail request per historical analysis or block the Reels table.
+      setHistoryItems(items);
     } catch (err) {
       if (
         controller.signal.aborted ||
