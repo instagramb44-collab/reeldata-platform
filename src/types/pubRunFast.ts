@@ -34,7 +34,7 @@ export interface EligibleFastReelRecord {
   followersCount: number | null;
   views: number | null;
   existingPublishedAt: string | null;
-  publishedAtStatus: 'waiting' | 'processing' | 'completed' | 'failed' | null;
+  publishedAtStatus: 'waiting' | 'processing' | 'completed' | 'failed' | 'unavailable' | null;
   publishedAtError: string | null;
   publishedAtMethod: 'fast' | 'slow' | null;
   analysisCreatedAt: string;
