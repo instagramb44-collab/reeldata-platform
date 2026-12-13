@@ -694,6 +694,20 @@ function parseCompetitorReelItem(
     likes,
     comments,
     publishedAt,
+    publishedAtStatus:
+      item.publishedAtStatus === 'waiting' ||
+      item.publishedAtStatus === 'processing' ||
+      item.publishedAtStatus === 'completed' ||
+      item.publishedAtStatus === 'failed' ||
+      item.publishedAtStatus === 'unavailable'
+        ? item.publishedAtStatus
+        : null,
+    publishedAtError:
+      typeof item.publishedAtError === 'string' ? item.publishedAtError : null,
+    publishedAtMethod:
+      item.publishedAtMethod === 'fast' || item.publishedAtMethod === 'slow'
+        ? item.publishedAtMethod
+        : null,
     durationSeconds,
   };
 }

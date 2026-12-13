@@ -59,8 +59,8 @@ export function isValidInstagramUsername(value: unknown): value is string {
 
 /**
  * Extracts eligible Fast Pub Run Reels from existing Competitor Analysis history.
- * Strictly requires valid UUID analysisId, valid Instagram username, valid Reel URL,
- * and matching shortcode. Never fabricates analysis IDs or usernames.
+ * Requires a valid UUID analysisId, valid Instagram username, and valid Reel URL.
+ * The shortcode is always derived from the validated URL; never fabricate IDs or usernames.
  */
 export function extractEligibleFastReels(
   analyses: CompetitorAnalysisRecord[]
@@ -122,16 +122,9 @@ export function extractEligibleFastReels(
         continue;
       }
 
-      // If both URL shortcode and explicit non-synthetic shortcode are present, ensure they match.
-      if (
-        rawShortcode &&
-        !isSyntheticShortcode &&
-        rawShortcode !== parsed.shortcode
-      ) {
-        skippedIncompleteCount++;
-        continue;
-      }
-
+      // The Reel URL is canonical. Older history rows can contain truncated
+      // shortcode values (for example "g" or "f"); trust the shortcode parsed
+      // from a valid Reel URL instead of excluding an otherwise valid record.
       const key = `${analysisId}::${parsed.shortcode}`;
       if (seenKeys.has(key)) {
         continue;
@@ -164,6 +157,20 @@ export function extractEligibleFastReels(
         followersCount,
         views,
         existingPublishedAt,
+        publishedAtStatus:
+          reel.publishedAtStatus === 'waiting' ||
+          reel.publishedAtStatus === 'processing' ||
+          reel.publishedAtStatus === 'completed' ||
+          reel.publishedAtStatus === 'failed' ||
+          reel.publishedAtStatus === 'unavailable'
+            ? reel.publishedAtStatus
+            : null,
+        publishedAtError:
+          typeof reel.publishedAtError === 'string' ? reel.publishedAtError : null,
+        publishedAtMethod:
+          reel.publishedAtMethod === 'fast' || reel.publishedAtMethod === 'slow'
+            ? reel.publishedAtMethod
+            : null,
         analysisCreatedAt,
       });
     }
@@ -877,7 +884,7 @@ export function parsePubRunFastHistoryResponse(
 
   if (!rawList) {
     throw new PubRunFastTaskError(
-      'Backend returned an invalid Fast Pub Run history response.',
+      'Backend returned an invalid Reels Research task history response.',
       502,
       'invalid_history_response'
     );
@@ -892,7 +899,7 @@ export function parsePubRunFastHistoryResponse(
       const task = parsePubRunFastTaskRecord(entry, {
         expectedUserId: options?.expectedUserId,
       });
-      if (task.type !== 'pub_run_fast') continue;
+      if (task.type !== 'pub_run_fast' && task.type !== 'pub_run') continue;
       if (seenIds.has(task.id)) continue;
       seenIds.add(task.id);
       tasks.push(task);
@@ -1056,7 +1063,7 @@ export async function fetchPubRunFastHistory(
     Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 50) : 20;
   const baseUrl = getReelDataApiBaseUrl();
   const payload = await fetchJsonWithAuth(
-    `${baseUrl}/api/tasks?type=pub_run_fast&limit=${encodeURIComponent(String(safeLimit))}`,
+    `${baseUrl}/api/tasks?type=pub_run_all&limit=${encodeURIComponent(String(safeLimit))}`,
     {
       method: 'GET',
       cache: 'no-store',
