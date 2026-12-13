@@ -46,6 +46,8 @@ interface ReelsResearchRow {
   displayUrl: string | null;
   views: number | null;
   publishedAt: string | null;
+  publishedAtStatus: 'waiting' | 'processing' | 'completed' | 'failed' | null;
+  publishedAtError: string | null;
   viewsToFollowersRatio: number | null;
   sortTimestamp: number;
 }
@@ -195,6 +197,15 @@ function flattenCompetitorReels(
         displayUrl,
         views,
         publishedAt,
+        publishedAtStatus:
+          reel.publishedAtStatus === 'waiting' ||
+          reel.publishedAtStatus === 'processing' ||
+          reel.publishedAtStatus === 'completed' ||
+          reel.publishedAtStatus === 'failed'
+            ? reel.publishedAtStatus
+            : null,
+        publishedAtError:
+          typeof reel.publishedAtError === 'string' ? reel.publishedAtError : null,
         viewsToFollowersRatio,
         sortTimestamp: analysisTs,
       });
@@ -932,7 +943,14 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                   {filteredAndSortedRows.map((row) => {
-                    const pubRunState = pubRunTaskStates[`${row.analysisId}::${row.shortcode}`];
+                    const pubRunState = pubRunTaskStates[`${row.analysisId}::${row.shortcode}`] ??
+                      (row.publishedAtStatus
+                        ? {
+                            status: row.publishedAtStatus,
+                            publishedDate: row.publishedAt,
+                            error: row.publishedAtError,
+                          }
+                        : undefined);
                     const pubRunBusy = pubRunState?.status === 'waiting' || pubRunState?.status === 'processing';
                     return (
                       <tr
