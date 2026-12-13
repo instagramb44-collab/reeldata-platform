@@ -105,7 +105,7 @@ function upsertHistoryTask(
   prev: PubRunFastTaskRecord[],
   updated: PubRunFastTaskRecord
 ): PubRunFastTaskRecord[] {
-  if (!updated.id || updated.type !== 'pub_run_fast') {
+  if (!updated.id || (updated.type !== 'pub_run_fast' && updated.type !== 'pub_run')) {
     return prev;
   }
   const withoutExisting = prev.filter((item) => item.id !== updated.id);
@@ -754,7 +754,7 @@ export function ReelsResearchFastPage({
   );
 
   const handleRunFailedUsingSlow = async () => {
-    if (!isAuthenticated || !currentUserId || !activeTask) return;
+    if (!isAuthenticated || !currentUserId || !activeTask || activeTask.type !== 'pub_run_fast') return;
 
     const userIdSnapshot = currentUserId;
     const taskId = activeTask.id;
@@ -885,13 +885,13 @@ export function ReelsResearchFastPage({
                 </h2>
                 {!eligibleLoading && !eligibleError && (
                   <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-mono font-medium tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                    {eligibleReels.length} eligible{' '}
+                    {eligibleReels.length} shared{' '}
                     {eligibleReels.length === 1 ? 'reel' : 'reels'}
                   </span>
                 )}
               </div>
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                Select eligible Reels from your Competitor Analysis history to extract publication dates rapidly, then retry only failed Fast items with Slow fallback.
+                Choose Fast extraction for any Reel in the same shared dataset used by Reels Research. If Fast fails, you can optionally retry only those failed Reels with Slow.
               </p>
             </div>
 
@@ -963,7 +963,7 @@ export function ReelsResearchFastPage({
                 aria-label="Filter by publication date availability"
                 className="h-9 px-3 text-xs font-medium rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
               >
-                <option value="all">All Eligible Reels</option>
+                <option value="all">All Reels</option>
                 <option value="missing-date">Missing Published Date</option>
                 <option value="has-date">Has Published Date</option>
               </select>
@@ -1077,7 +1077,7 @@ export function ReelsResearchFastPage({
             </div>
             <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
               Showing {filteredEligibleReels.length} of {eligibleReels.length}{' '}
-              eligible
+              Reels
             </span>
           </div>
         )}
@@ -1090,7 +1090,7 @@ export function ReelsResearchFastPage({
               aria-hidden="true"
             />
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Loading eligible Reels from Competitor Analysis history...
+              Loading shared Reels Research records...
             </p>
           </div>
         ) : eligibleError ? (
@@ -1119,10 +1119,10 @@ export function ReelsResearchFastPage({
               <Film className="w-5 h-5" />
             </div>
             <h3 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-              No eligible Reels found
+              No Reels found
             </h3>
             <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-              Run a Competitor Analysis first so Reels with valid analysis IDs, usernames, and shortcodes are available for Fast Pub Run.
+              Run a Competitor Analysis first to add Reels to the shared Reels Research dataset.
             </p>
             {onNavigate && (
               <div className="pt-1">
@@ -1404,6 +1404,7 @@ export function ReelsResearchFastPage({
           </div>
 
           {/* Slow Fallback Action Bar */}
+          {activeTask.type === 'pub_run_fast' && (
           <div className="px-5 sm:px-6 py-3.5 bg-slate-50/70 dark:bg-slate-950/40 border-b border-slate-200/80 dark:border-slate-800 space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="text-xs text-slate-600 dark:text-slate-300">
@@ -1504,6 +1505,7 @@ export function ReelsResearchFastPage({
               </div>
             )}
           </div>
+          )}
 
           {/* Results Table */}
           {activeTask.items.length === 0 ? (
@@ -1644,7 +1646,7 @@ export function ReelsResearchFastPage({
         </section>
       )}
 
-      {/* Task History (Latest 20 Fast Tasks) */}
+      {/* Shared Fast and Slow Task History (Latest 20) */}
       <section
         aria-labelledby="fast-history-heading"
         className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 overflow-hidden"
@@ -1660,10 +1662,10 @@ export function ReelsResearchFastPage({
                 id="fast-history-heading"
                 className="font-display text-base font-semibold text-slate-900 dark:text-white"
               >
-                Recent Fast Pub Run Tasks
+                Recent Reels Research Tasks
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Latest {HISTORY_LIMIT} private Fast tasks persisted for your account. Select any task to view or resume results.
+                Latest {HISTORY_LIMIT} private Fast and Slow runs for your account. Select any task to view its results.
               </p>
             </div>
           </div>
@@ -1689,7 +1691,7 @@ export function ReelsResearchFastPage({
               aria-hidden="true"
             />
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Loading Fast Pub Run history...
+              Loading shared Reels Research history...
             </p>
           </div>
         ) : historyError ? (
@@ -1712,7 +1714,7 @@ export function ReelsResearchFastPage({
         ) : historyTasks.length === 0 ? (
           <div className="p-10 text-center space-y-1.5">
             <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-              No Fast Pub Run tasks yet
+              No Reels Research tasks yet
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Select eligible Reels above and click Start Fast Pub Run.
@@ -1725,6 +1727,7 @@ export function ReelsResearchFastPage({
                 <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   <th className="py-3 pl-5 pr-3">Task ID</th>
                   <th className="py-3 px-3">Created</th>
+                  <th className="py-3 px-3">Method</th>
                   <th className="py-3 px-3">Status</th>
                   <th className="py-3 px-3">Reels</th>
                   <th className="py-3 px-3">Completed / Failed</th>
@@ -1749,6 +1752,11 @@ export function ReelsResearchFastPage({
                       </td>
                       <td className="py-3 px-3 align-middle whitespace-nowrap text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                         {formatTaskTimestamp(task.createdAt)}
+                      </td>
+                      <td className="py-3 px-3 align-middle">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md border font-mono text-[11px] font-medium ${task.type === 'pub_run_fast' ? 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800' : 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'}`}>
+                          {task.type === 'pub_run_fast' ? 'FAST' : 'SLOW'}
+                        </span>
                       </td>
                       <td className="py-3 px-3 align-middle">
                         {renderTaskStatusBadge(task.status)}
