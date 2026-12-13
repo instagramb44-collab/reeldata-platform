@@ -157,6 +157,19 @@ export function extractEligibleFastReels(
         followersCount,
         views,
         existingPublishedAt,
+        publishedAtStatus:
+          reel.publishedAtStatus === 'waiting' ||
+          reel.publishedAtStatus === 'processing' ||
+          reel.publishedAtStatus === 'completed' ||
+          reel.publishedAtStatus === 'failed'
+            ? reel.publishedAtStatus
+            : null,
+        publishedAtError:
+          typeof reel.publishedAtError === 'string' ? reel.publishedAtError : null,
+        publishedAtMethod:
+          reel.publishedAtMethod === 'fast' || reel.publishedAtMethod === 'slow'
+            ? reel.publishedAtMethod
+            : null,
         analysisCreatedAt,
       });
     }
