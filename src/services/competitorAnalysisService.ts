@@ -698,7 +698,8 @@ function parseCompetitorReelItem(
       item.publishedAtStatus === 'waiting' ||
       item.publishedAtStatus === 'processing' ||
       item.publishedAtStatus === 'completed' ||
-      item.publishedAtStatus === 'failed'
+      item.publishedAtStatus === 'failed' ||
+      item.publishedAtStatus === 'unavailable'
         ? item.publishedAtStatus
         : null,
     publishedAtError:
