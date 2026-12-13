@@ -246,6 +246,9 @@ export interface CompetitorReelItem {
   likes: number | null;
   comments: number | null;
   publishedAt: string | null;
+  publishedAtStatus?: 'waiting' | 'processing' | 'completed' | 'failed' | null;
+  publishedAtError?: string | null;
+  publishedAtMethod?: 'fast' | 'slow' | null;
   durationSeconds: number | null;
 }
 
