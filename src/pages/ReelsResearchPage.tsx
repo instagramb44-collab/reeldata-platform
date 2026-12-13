@@ -46,7 +46,7 @@ interface ReelsResearchRow {
   displayUrl: string | null;
   views: number | null;
   publishedAt: string | null;
-  publishedAtStatus: 'waiting' | 'processing' | 'completed' | 'failed' | null;
+  publishedAtStatus: 'waiting' | 'processing' | 'completed' | 'failed' | 'unavailable' | null;
   publishedAtError: string | null;
   viewsToFollowersRatio: number | null;
   sortTimestamp: number;
