@@ -3,6 +3,7 @@ export type NavPage =
   | 'import'
   | 'competitor-analysis'
   | 'reels-research'
+  | 'reels-research-fast'
   | 'creator-history'
   | 'jobs'
   | 'extracted'

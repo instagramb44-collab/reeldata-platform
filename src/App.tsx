@@ -22,6 +22,7 @@ import { ImportReelsPage } from './pages/ImportReelsPage';
 import { InstagramConnectionPage } from './pages/InstagramConnectionPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProcessingJobsPage } from './pages/ProcessingJobsPage';
+import { ReelsResearchFastPage } from './pages/ReelsResearchFastPage';
 import { ReelsResearchPage } from './pages/ReelsResearchPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -48,6 +49,7 @@ const PAGE_TITLES: Record<NavPage, string> = {
   import: 'Import Reels',
   'competitor-analysis': 'Competitor Analysis',
   'reels-research': 'Reels Research',
+  'reels-research-fast': 'Reels Research Fast',
   'creator-history': 'Creator Lookup History',
   jobs: 'Processing Jobs',
   extracted: 'Extracted Data',
@@ -599,6 +601,13 @@ export default function App() {
 
           {activePage === 'reels-research' && (
             <ReelsResearchPage onNavigate={setActivePage} />
+          )}
+
+          {activePage === 'reels-research-fast' && (
+            <ReelsResearchFastPage
+              onNavigate={setActivePage}
+              onAddToast={addToast}
+            />
           )}
 
           {activePage === 'creator-history' && (

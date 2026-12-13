@@ -13,6 +13,7 @@ import {
   UploadCloud,
   UserCog,
   X,
+  Zap,
 } from 'lucide-react';
 import type { NavPage } from '../types/reeldata';
 import { UserAvatar } from './UserAvatar';
@@ -52,6 +53,7 @@ export function Sidebar({
     { id: 'import', label: 'Import Reels', icon: UploadCloud },
     { id: 'competitor-analysis', label: 'Competitor Analysis', icon: BarChart3 },
     { id: 'reels-research', label: 'Reels Research', icon: Film },
+    { id: 'reels-research-fast', label: 'Reels Research Fast', icon: Zap },
     { id: 'creator-history', label: 'Creator Lookup History', icon: History },
     {
       id: 'jobs',
