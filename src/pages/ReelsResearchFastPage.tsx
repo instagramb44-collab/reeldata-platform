@@ -1249,7 +1249,9 @@ export function ReelsResearchFastPage({
                               ? 'text-emerald-600 dark:text-emerald-400'
                               : reel.publishedAtStatus === 'failed'
                                 ? 'text-rose-600 dark:text-rose-400'
-                                : 'text-indigo-600 dark:text-indigo-400'
+                                : reel.publishedAtStatus === 'unavailable'
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-indigo-600 dark:text-indigo-400'
                           }`}>
                             {reel.publishedAtStatus === 'waiting'
                               ? 'Waiting'
@@ -1258,7 +1260,7 @@ export function ReelsResearchFastPage({
                         ) : (
                           <span className="text-slate-400">Not started</span>
                         )}
-                        {reel.publishedAtError && reel.publishedAtStatus === 'failed' && (
+                        {reel.publishedAtError && (
                           <p className="max-w-[180px] truncate text-[10px] text-rose-600" title={reel.publishedAtError}>
                             {reel.publishedAtError}
                           </p>
