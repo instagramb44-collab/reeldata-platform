@@ -1187,6 +1187,7 @@ export function ReelsResearchFastPage({
                   <th className="py-3 px-3">Username</th>
                   <th className="py-3 px-3">Shortcode</th>
                   <th className="py-3 px-3">Analysis ID</th>
+                  <th className="py-3 px-3">Shared Status</th>
                   <th className="py-3 pl-3 pr-5">Saved Published Date</th>
                 </tr>
               </thead>
@@ -1240,6 +1241,28 @@ export function ReelsResearchFastPage({
                         title={reel.analysisId}
                       >
                         {reel.analysisId.slice(0, 8)}…{reel.analysisId.slice(-4)}
+                      </td>
+                      <td className="py-2.5 px-3 align-middle whitespace-nowrap text-xs">
+                        {reel.publishedAtStatus ? (
+                          <span className={`font-semibold ${
+                            reel.publishedAtStatus === 'completed'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : reel.publishedAtStatus === 'failed'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-indigo-600 dark:text-indigo-400'
+                          }`}>
+                            {reel.publishedAtStatus === 'waiting'
+                              ? 'Waiting'
+                              : reel.publishedAtStatus.charAt(0).toUpperCase() + reel.publishedAtStatus.slice(1)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Not started</span>
+                        )}
+                        {reel.publishedAtError && reel.publishedAtStatus === 'failed' && (
+                          <p className="max-w-[180px] truncate text-[10px] text-rose-600" title={reel.publishedAtError}>
+                            {reel.publishedAtError}
+                          </p>
+                        )}
                       </td>
                       <td className="py-2.5 pl-3 pr-5 align-middle whitespace-nowrap font-mono text-xs tabular-nums">
                         {savedDate === 'Unavailable' ? (
