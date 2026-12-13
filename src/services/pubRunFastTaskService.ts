@@ -161,7 +161,8 @@ export function extractEligibleFastReels(
           reel.publishedAtStatus === 'waiting' ||
           reel.publishedAtStatus === 'processing' ||
           reel.publishedAtStatus === 'completed' ||
-          reel.publishedAtStatus === 'failed'
+          reel.publishedAtStatus === 'failed' ||
+          reel.publishedAtStatus === 'unavailable'
             ? reel.publishedAtStatus
             : null,
         publishedAtError:
