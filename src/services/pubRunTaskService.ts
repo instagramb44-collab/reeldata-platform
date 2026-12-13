@@ -34,6 +34,7 @@ export interface PubRunTaskItem {
 
 export interface PubRunTask {
   id: string;
+  job_type?: 'pub_run' | 'pub_run_fast';
   status: PubRunTaskStatus;
   total_items: number;
   completed_items: number;
@@ -119,7 +120,7 @@ export async function fetchPubRunTasks(
   signal?: AbortSignal
 ): Promise<PubRunTask[]> {
   const payload = await taskRequest<{ items?: PubRunTask[] }>(
-    `/api/tasks?type=pub_run&limit=${encodeURIComponent(String(limit))}`,
+    `/api/tasks?type=pub_run_all&limit=${encodeURIComponent(String(limit))}`,
     { method: 'GET' },
     signal
   );
