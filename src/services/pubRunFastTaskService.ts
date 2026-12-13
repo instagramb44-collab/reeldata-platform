@@ -122,16 +122,9 @@ export function extractEligibleFastReels(
         continue;
       }
 
-      // If both URL shortcode and explicit non-synthetic shortcode are present, ensure they match.
-      if (
-        rawShortcode &&
-        !isSyntheticShortcode &&
-        rawShortcode !== parsed.shortcode
-      ) {
-        skippedIncompleteCount++;
-        continue;
-      }
-
+      // The Reel URL is canonical. Older history rows can contain truncated
+      // shortcode values (for example "g" or "f"); trust the shortcode parsed
+      // from a valid Reel URL instead of excluding an otherwise valid record.
       const key = `${analysisId}::${parsed.shortcode}`;
       if (seenKeys.has(key)) {
         continue;
@@ -877,7 +870,7 @@ export function parsePubRunFastHistoryResponse(
 
   if (!rawList) {
     throw new PubRunFastTaskError(
-      'Backend returned an invalid Fast Pub Run history response.',
+      'Backend returned an invalid Reels Research task history response.',
       502,
       'invalid_history_response'
     );
@@ -892,7 +885,7 @@ export function parsePubRunFastHistoryResponse(
       const task = parsePubRunFastTaskRecord(entry, {
         expectedUserId: options?.expectedUserId,
       });
-      if (task.type !== 'pub_run_fast') continue;
+      if (task.type !== 'pub_run_fast' && task.type !== 'pub_run') continue;
       if (seenIds.has(task.id)) continue;
       seenIds.add(task.id);
       tasks.push(task);
@@ -1056,7 +1049,7 @@ export async function fetchPubRunFastHistory(
     Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 50) : 20;
   const baseUrl = getReelDataApiBaseUrl();
   const payload = await fetchJsonWithAuth(
-    `${baseUrl}/api/tasks?type=pub_run_fast&limit=${encodeURIComponent(String(safeLimit))}`,
+    `${baseUrl}/api/tasks?type=pub_run_all&limit=${encodeURIComponent(String(safeLimit))}`,
     {
       method: 'GET',
       cache: 'no-store',
