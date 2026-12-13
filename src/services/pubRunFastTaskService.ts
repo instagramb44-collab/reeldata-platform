@@ -59,8 +59,8 @@ export function isValidInstagramUsername(value: unknown): value is string {
 
 /**
  * Extracts eligible Fast Pub Run Reels from existing Competitor Analysis history.
- * Strictly requires valid UUID analysisId, valid Instagram username, valid Reel URL,
- * and matching shortcode. Never fabricates analysis IDs or usernames.
+ * Requires a valid UUID analysisId, valid Instagram username, and valid Reel URL.
+ * The shortcode is always derived from the validated URL; never fabricate IDs or usernames.
  */
 export function extractEligibleFastReels(
   analyses: CompetitorAnalysisRecord[]
