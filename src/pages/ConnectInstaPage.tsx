@@ -230,7 +230,7 @@ export function ConnectInstaPage({
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [startingSession, setStartingSession] = useState<boolean>(false);
   const [startingLocalHelper, setStartingLocalHelper] = useState<boolean>(false);
-  const [localHelperPairing, setLocalHelperPairing] = useState<{ pairingCode: string; expiresAt: string } | null>(null);
+  const [localHelperPairing, setLocalHelperPairing] = useState<{ pairingId: string; pairingCode: string; expiresAt: string } | null>(null);
   const [completingSession, setCompletingSession] = useState<boolean>(false);
   const [cancelingSession, setCancelingSession] = useState<boolean>(false);
 
@@ -954,7 +954,7 @@ export function ConnectInstaPage({
     }
   };
 
-  const handleStartLocalHelper = async () => {
+  useEffect(() => {\n    if (!localHelperPairing || uiStatus === 'Connected') return;\n    let active = true;\n    const timer = window.setInterval(async () => {\n      if (!active) return;\n      try {\n        const status = await fetchInstagramLocalHelperPairingStatus(localHelperPairing.pairingId);\n        if (!active) return;\n        if (status === 'completed') {\n          active = false;\n          window.clearInterval(timer);\n          setLocalHelperPairing(null);\n          await refreshConnectionStatus(true);\n          onAddToast({ type: 'success', title: 'Instagram connected', message: 'Your local Chrome session was saved securely.' });\n        } else if (status === 'failed' || Date.now() > new Date(localHelperPairing.expiresAt).getTime()) {\n          active = false;\n          window.clearInterval(timer);\n          setLocalHelperPairing(null);\n          onAddToast({ type: 'warning', title: 'Local helper pairing expired', message: 'Start the official Instagram connection again to get a new code.' });\n        }\n      } catch { /* Keep polling; transient backend errors should not cancel the pairing. */ }\n    }, 2500);\n    return () => { active = false; window.clearInterval(timer); };\n  }, [localHelperPairing, uiStatus, refreshConnectionStatus, onAddToast]);\n\n  const handleStartLocalHelper = async () => {
     if (!isAuthenticated) {
       onAddToast({ type: 'error', title: 'Authentication required', message: 'Sign in before connecting Instagram.' });
       return;
