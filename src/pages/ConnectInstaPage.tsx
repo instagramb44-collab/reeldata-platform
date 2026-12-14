@@ -988,6 +988,8 @@ export function ConnectInstaPage({
     try {
       const pairing = await createInstagramLocalHelperPairing();
       setLocalHelperPairing(pairing);
+      // Registered once by the Windows installer; the protocol launches the local helper without exposing the pairing code in the URL.
+      window.location.href = 'reeldata-helper://connect';
       onAddToast({
         type: 'success',
         title: 'Local helper pairing created',
