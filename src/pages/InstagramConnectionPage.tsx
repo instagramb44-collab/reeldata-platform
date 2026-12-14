@@ -920,22 +920,16 @@ export function InstagramConnectionPage({
       setStatusDiagnostic(diag);
 
       if (err instanceof ApiRequestError && err.status === 429) {
-        const message = formatApiError(
-          err,
-          'All interactive browser slots are currently in use. Please try again shortly.',
-          diag.code
-        );
-        const retryMessage =
-          message.toLowerCase().includes('try again') ||
-          message.toLowerCase().includes('retry')
-            ? message
-            : `${message} Please wait a moment and click Connect Instagram to retry.`;
-        setStatusError(retryMessage);
+        // Keep technical details in diagnostics, but show users a clear capacity message.
+        // A 429 does not create a queue: users must retry after the active browser closes.
+        const waitingMessage =
+          'Another ReelData user is currently using the shared Instagram login browser. Only one login browser can run at a time. Your own saved Instagram connection is separate and is not affected. Please wait until the other login browser closes, then click Connect Instagram again. You are not automatically queued.';
+        setStatusError(waitingMessage);
         setUiStatus((prev) => (prev === 'Error' ? 'Disconnected' : prev));
         onAddToast({
           type: 'warning',
-          title: 'Browser slots currently occupied',
-          message: retryMessage,
+          title: 'Instagram login browser is busy',
+          message: waitingMessage,
         });
         return;
       }
