@@ -20,6 +20,7 @@ import { ExtractedDataPage } from './pages/ExtractedDataPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ImportReelsPage } from './pages/ImportReelsPage';
 import { InstagramConnectionPage } from './pages/InstagramConnectionPage';
+import { ConnectInstaPage } from './pages/ConnectInstaPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProcessingJobsPage } from './pages/ProcessingJobsPage';
 import { ReelsResearchFastPage } from './pages/ReelsResearchFastPage';
@@ -55,6 +56,7 @@ const PAGE_TITLES: Record<NavPage, string> = {
   extracted: 'Extracted Data',
   exports: 'Export History',
   instagram: 'Instagram Connection',
+  'connect-insta': 'Connect Insta',
   settings: 'Settings',
 };
 
@@ -647,6 +649,10 @@ export default function App() {
 
           {activePage === 'instagram' && (
             <InstagramConnectionPage onAddToast={addToast} />
+          )}
+
+          {activePage === 'connect-insta' && (
+            <ConnectInstaPage onAddToast={addToast} />
           )}
 
           {activePage === 'settings' && (

@@ -9,6 +9,7 @@ export type NavPage =
   | 'extracted'
   | 'exports'
   | 'instagram'
+  | 'connect-insta'
   | 'settings';
 
 export type JobStatus = 'Queued' | 'Processing' | 'Completed' | 'Failed';
