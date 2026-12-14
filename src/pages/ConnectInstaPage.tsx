@@ -1601,7 +1601,7 @@ export function ConnectInstaPage({
               Connect your Instagram account to start collecting Reel data.
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Official Instagram opens in a separate tab. Signing in there does not automatically connect ReelData; use the existing Connect Instagram flow to create and verify a ReelData connection.
+              Official Instagram login runs in Chrome on your Windows PC through the ReelData Local Helper. The existing Live Instagram Browser remains available as a fallback.
             </p>
           </div>
 
@@ -1638,7 +1638,7 @@ export function ConnectInstaPage({
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
               >
                 <Globe className="w-4 h-4" />
-                <span>Open Official Instagram Login</span>
+                <span>Open Instagram website only</span>
               </a>
             )}
 
@@ -1657,7 +1657,7 @@ export function ConnectInstaPage({
                 ) : (
                   <>
                     <Globe className="w-4 h-4" />
-                    <span>Connect Instagram</span>
+                    <span>Connect using Live Browser</span>
                   </>
                 )}
               </button>
