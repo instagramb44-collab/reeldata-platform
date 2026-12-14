@@ -1671,7 +1671,7 @@ export function ConnectInstaPage({
               <span className="font-semibold text-slate-900 dark:text-slate-200">
                 10-minute single session:
               </span>{' '}
-              Interactive login sessions expire after 10 minutes, and only one active login session is allowed at a time.
+              Interactive login sessions expire after 10 minutes. Up to two different ReelData users can have active login sessions at the same time, with one active session per user.
             </div>
           </div>
         </div>
