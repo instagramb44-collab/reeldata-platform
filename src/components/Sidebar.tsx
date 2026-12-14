@@ -64,6 +64,7 @@ export function Sidebar({
     { id: 'extracted', label: 'Extracted Data', icon: Database },
     { id: 'exports', label: 'Export History', icon: Download },
     { id: 'instagram', label: 'Instagram Connection', icon: Link2 },
+    { id: 'connect-insta', label: 'Connect Insta', icon: Link2 },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 
