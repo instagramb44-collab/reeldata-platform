@@ -1793,7 +1793,7 @@ export function ConnectInstaPage({
               <p className="text-xs text-slate-600 dark:text-slate-300">From the backend repository folder in PowerShell, run:</p>
               <code className="block break-all rounded-lg bg-slate-900 text-slate-100 p-3 text-xs select-all">node local-helper/connect.js {localHelperPairing.pairingCode}</code>
               <button type="button" onClick={() => void handleCopyPairingCommand()} className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline">Copy PowerShell command</button>
-              <p className="text-xs text-amber-700 dark:text-amber-300">After logging in on Instagram, press Enter in PowerShell to transfer the encrypted session. The current first version requires the helper to be started manually; one-click Windows installer support comes later.</p>
+              <p className="text-xs text-amber-700 dark:text-amber-300">First-time setup: run .\\install.ps1 once from the backend repository's local-helper folder. After that, this button launches the helper automatically. After Instagram login, press Enter in the helper window to transfer the session. If the launcher is not installed, use the manual command above.</p>
             </div>
           )}
         </div>
