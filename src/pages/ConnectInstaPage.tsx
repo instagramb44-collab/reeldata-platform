@@ -25,6 +25,7 @@ import {
   createInstagramDiagnostic,
   disconnectInstagramConnection,
   fetchInstagramConnectionStatus,
+  fetchInstagramLocalHelperPairingStatus,
   fetchLoginSessionFrame,
   logInstagramDiagnostic,
   markInstagramSessionEnded,
