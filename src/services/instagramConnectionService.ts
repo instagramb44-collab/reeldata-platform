@@ -616,7 +616,7 @@ export async function createInstagramLocalHelperPairing(): Promise<{
     await throwHttpDiagnosticError(response, 'IG-FE-002', 'create_local_helper_pairing');
   }
   const payload = (await response.json()) as Record<string, unknown>;
-  if (typeof payload.pairingCode !== 'string' || typeof payload.expiresAt !== 'string') {
+  if (typeof payload.pairingId !== 'string' || typeof payload.pairingCode !== 'string' || typeof payload.expiresAt !== 'string') {
     throw new ApiRequestError(
       'Backend returned an invalid local helper pairing response.',
       502,
@@ -624,10 +624,10 @@ export async function createInstagramLocalHelperPairing(): Promise<{
       { diagnosticCode: 'IG-FE-002', operation: 'create_local_helper_pairing' }
     );
   }
-  return { pairingCode: payload.pairingCode, expiresAt: payload.expiresAt };
+  return { pairingId: payload.pairingId, pairingCode: payload.pairingCode, expiresAt: payload.expiresAt };
 }
 
-export async function fetchInstagramConnectionStatus(options?: {
+export async function fetchInstagramLocalHelperPairingStatus(pairingId: string): Promise<string> {\n  const response = await authenticatedFetch(\n    `/api/instagram/local-helper/pairing/${encodeURIComponent(pairingId)}`,\n    { method: 'GET' },\n    { code: 'IG-FE-001', operation: 'poll_local_helper_pairing' }\n  );\n  if (!response.ok) await throwHttpDiagnosticError(response, 'IG-FE-001', 'poll_local_helper_pairing');\n  const payload = (await response.json()) as Record<string, unknown>;\n  return typeof payload.status === 'string' ? payload.status : 'unknown';\n}\n\nexport async function fetchInstagramConnectionStatus(options?: {
   isRefresh?: boolean;
 }): Promise<InstagramConnectionResponse> {
   const code: InstagramFrontendDiagnosticCode = options?.isRefresh
