@@ -21,6 +21,7 @@ import {
   cancelInstagramLoginSession,
   cleanupInstagramSession,
   completeInstagramLoginSession,
+  createInstagramLocalHelperPairing,
   createInstagramDiagnostic,
   disconnectInstagramConnection,
   fetchInstagramConnectionStatus,
@@ -228,6 +229,8 @@ export function ConnectInstaPage({
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [startingSession, setStartingSession] = useState<boolean>(false);
+  const [startingLocalHelper, setStartingLocalHelper] = useState<boolean>(false);
+  const [localHelperPairing, setLocalHelperPairing] = useState<{ pairingCode: string; expiresAt: string } | null>(null);
   const [completingSession, setCompletingSession] = useState<boolean>(false);
   const [cancelingSession, setCancelingSession] = useState<boolean>(false);
 
@@ -948,6 +951,41 @@ export function ConnectInstaPage({
       });
     } finally {
       setStartingSession(false);
+    }
+  };
+
+  const handleStartLocalHelper = async () => {
+    if (!isAuthenticated) {
+      onAddToast({ type: 'error', title: 'Authentication required', message: 'Sign in before connecting Instagram.' });
+      return;
+    }
+    setStartingLocalHelper(true);
+    setLocalHelperPairing(null);
+    try {
+      const pairing = await createInstagramLocalHelperPairing();
+      setLocalHelperPairing(pairing);
+      onAddToast({
+        type: 'success',
+        title: 'Local helper pairing created',
+        message: 'The code expires in five minutes. Run the helper on this Windows PC to open official Instagram.',
+      });
+    } catch (err) {
+      const message = formatApiError(err, 'Unable to create local helper pairing.', 'IG-FE-002');
+      setStatusError(message);
+      onAddToast({ type: 'error', title: 'Could not start local helper', message });
+    } finally {
+      setStartingLocalHelper(false);
+    }
+  };
+
+  const handleCopyPairingCommand = async () => {
+    if (!localHelperPairing) return;
+    const command = `node local-helper/connect.js ${localHelperPairing.pairingCode}`;
+    try {
+      await navigator.clipboard.writeText(command);
+      onAddToast({ type: 'success', title: 'Command copied', message: 'Paste it into PowerShell from the backend repository folder.' });
+    } catch {
+      onAddToast({ type: 'warning', title: 'Copy unavailable', message: 'Select and copy the command shown below.' });
     }
   };
 
@@ -1691,6 +1729,46 @@ export function ConnectInstaPage({
           </div>
         </div>
       </div>
+
+      {/* Official local Chrome helper - primary no-API connection option */}
+      {!sessionId && uiStatus !== 'Connected' && (
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900 p-6 space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 p-2.5">
+              <Globe className="w-5 h-5 text-emerald-700 dark:text-emerald-300" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-white">Connect with Official Instagram</h3>
+                <span className="text-[10px] font-semibold uppercase tracking-wide rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 px-2 py-1">Primary</span>
+              </div>
+              <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                Open the real Instagram website in Chrome on this Windows PC using the ReelData Local Helper. No Instagram API authorization is used.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleStartLocalHelper()}
+            disabled={!isAuthenticated || startingLocalHelper || statusLoading}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors"
+          >
+            {startingLocalHelper ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
+            {startingLocalHelper ? 'Preparing local connection...' : 'Start Official Instagram Connection'}
+          </button>
+          {localHelperPairing && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 p-4 space-y-2">
+              <p className="text-sm font-semibold text-slate-900 dark:text-white">One-time helper code</p>
+              <code className="block break-all text-xs text-slate-700 dark:text-slate-200 select-all">{localHelperPairing.pairingCode}</code>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Expires {new Date(localHelperPairing.expiresAt).toLocaleTimeString()}. Use once; do not share it.</p>
+              <p className="text-xs text-slate-600 dark:text-slate-300">From the backend repository folder in PowerShell, run:</p>
+              <code className="block break-all rounded-lg bg-slate-900 text-slate-100 p-3 text-xs select-all">node local-helper/connect.js {localHelperPairing.pairingCode}</code>
+              <button type="button" onClick={() => void handleCopyPairingCommand()} className="text-xs font-semibold text-indigo-600 dark:text-indigo-300 hover:underline">Copy PowerShell command</button>
+              <p className="text-xs text-amber-700 dark:text-amber-300">After logging in on Instagram, press Enter in PowerShell to transfer the encrypted session. The current first version requires the helper to be started manually; one-click Windows installer support comes later.</p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Embedded Real Browser Session Panel */}
       {sessionId && (
