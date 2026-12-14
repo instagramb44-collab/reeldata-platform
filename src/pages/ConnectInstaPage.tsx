@@ -983,19 +983,22 @@ export function ConnectInstaPage({
       onAddToast({ type: 'error', title: 'Authentication required', message: 'Sign in before connecting Instagram.' });
       return;
     }
+    const helperLaunchWindow = window.open('about:blank', '_blank');
     setStartingLocalHelper(true);
     setLocalHelperPairing(null);
     try {
       const pairing = await createInstagramLocalHelperPairing();
       setLocalHelperPairing(pairing);
-      // Registered once by the Windows installer; the protocol launches the local helper without exposing the pairing code in the URL.
-      window.location.href = 'reeldata-helper://connect';
+      // Opened synchronously from the click to preserve browser user activation for the custom protocol.
+      if (helperLaunchWindow) helperLaunchWindow.location.href = 'reeldata-helper://connect';
+      else window.location.href = 'reeldata-helper://connect';
       onAddToast({
         type: 'success',
         title: 'Local helper pairing created',
         message: 'The code expires in five minutes. Run the helper on this Windows PC to open official Instagram.',
       });
     } catch (err) {
+      helperLaunchWindow?.close();
       const message = formatApiError(err, 'Unable to create local helper pairing.', 'IG-FE-002');
       setStatusError(message);
       onAddToast({ type: 'error', title: 'Could not start local helper', message });
