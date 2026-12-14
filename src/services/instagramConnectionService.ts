@@ -603,6 +603,30 @@ async function throwHttpDiagnosticError(
   throw err;
 }
 
+export async function createInstagramLocalHelperPairing(): Promise<{
+  pairingCode: string;
+  expiresAt: string;
+}> {
+  const response = await authenticatedFetch(
+    '/api/instagram/local-helper/pairing',
+    { method: 'POST' },
+    { code: 'IG-FE-002', operation: 'create_local_helper_pairing' }
+  );
+  if (!response.ok) {
+    await throwHttpDiagnosticError(response, 'IG-FE-002', 'create_local_helper_pairing');
+  }
+  const payload = (await response.json()) as Record<string, unknown>;
+  if (typeof payload.pairingCode !== 'string' || typeof payload.expiresAt !== 'string') {
+    throw new ApiRequestError(
+      'Backend returned an invalid local helper pairing response.',
+      502,
+      'invalid_pairing_response',
+      { diagnosticCode: 'IG-FE-002', operation: 'create_local_helper_pairing' }
+    );
+  }
+  return { pairingCode: payload.pairingCode, expiresAt: payload.expiresAt };
+}
+
 export async function fetchInstagramConnectionStatus(options?: {
   isRefresh?: boolean;
 }): Promise<InstagramConnectionResponse> {
