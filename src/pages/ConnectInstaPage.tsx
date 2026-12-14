@@ -954,7 +954,31 @@ export function ConnectInstaPage({
     }
   };
 
-  useEffect(() => {\n    if (!localHelperPairing || uiStatus === 'Connected') return;\n    let active = true;\n    const timer = window.setInterval(async () => {\n      if (!active) return;\n      try {\n        const status = await fetchInstagramLocalHelperPairingStatus(localHelperPairing.pairingId);\n        if (!active) return;\n        if (status === 'completed') {\n          active = false;\n          window.clearInterval(timer);\n          setLocalHelperPairing(null);\n          await refreshConnectionStatus(true);\n          onAddToast({ type: 'success', title: 'Instagram connected', message: 'Your local Chrome session was saved securely.' });\n        } else if (status === 'failed' || Date.now() > new Date(localHelperPairing.expiresAt).getTime()) {\n          active = false;\n          window.clearInterval(timer);\n          setLocalHelperPairing(null);\n          onAddToast({ type: 'warning', title: 'Local helper pairing expired', message: 'Start the official Instagram connection again to get a new code.' });\n        }\n      } catch { /* Keep polling; transient backend errors should not cancel the pairing. */ }\n    }, 2500);\n    return () => { active = false; window.clearInterval(timer); };\n  }, [localHelperPairing, uiStatus, refreshConnectionStatus, onAddToast]);\n\n  const handleStartLocalHelper = async () => {
+  useEffect(() => {
+    if (!localHelperPairing || uiStatus === 'Connected') return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      if (!active) return;
+      try {
+        const status = await fetchInstagramLocalHelperPairingStatus(localHelperPairing.pairingId);
+        if (!active) return;
+        if (status === 'completed') {
+          active = false;
+          window.clearInterval(timer);
+          setLocalHelperPairing(null);
+          await refreshConnectionStatus(true);
+          onAddToast({ type: 'success', title: 'Instagram connected', message: 'Your local Chrome session was saved securely.' });
+        } else if (status === 'failed' || Date.now() > new Date(localHelperPairing.expiresAt).getTime()) {
+          active = false;
+          window.clearInterval(timer);
+          setLocalHelperPairing(null);
+          onAddToast({ type: 'warning', title: 'Local helper pairing expired', message: 'Start the official Instagram connection again to get a new code.' });
+        }
+      } catch { /* Transient backend errors do not cancel the pairing. */ }
+    }, 2500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [localHelperPairing, uiStatus, refreshConnectionStatus, onAddToast]);
+  const handleStartLocalHelper = async () => {
     if (!isAuthenticated) {
       onAddToast({ type: 'error', title: 'Authentication required', message: 'Sign in before connecting Instagram.' });
       return;
