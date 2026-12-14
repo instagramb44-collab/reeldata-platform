@@ -1538,6 +1538,9 @@ export function ConnectInstaPage({
             <p className="text-sm text-slate-500 dark:text-slate-400">
               Connect your Instagram account to start collecting Reel data.
             </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              Official Instagram opens in a separate tab. Signing in there does not automatically connect ReelData; use the existing Connect Instagram flow to create and verify a ReelData connection.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -1563,6 +1566,18 @@ export function ConnectInstaPage({
                 <Unplug className="w-4 h-4" />
                 <span>Disconnect</span>
               </button>
+            )}
+
+            {!sessionId && (
+              <a
+                href="https://www.instagram.com/accounts/login/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Globe className="w-4 h-4" />
+                <span>Open Official Instagram Login</span>
+              </a>
             )}
 
             {uiStatus !== 'Connected' && !sessionId && (
