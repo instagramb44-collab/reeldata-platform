@@ -489,6 +489,29 @@ export function ReelsResearchFastPage({
         ) {
           return;
         }
+        // Best-effort final refresh before surfacing a polling error. This
+        // prevents the task panel and Recent Tasks list from staying on an
+        // older snapshot if polling was interrupted after the backend finished.
+        try {
+          const refreshedTask = await fetchPubRunFastTaskById(taskId, {
+            expectedUserId: userIdSnapshot,
+          });
+          if (
+            currentUserIdRef.current === userIdSnapshot &&
+            !controller.signal.aborted
+          ) {
+            setActiveTask((prev) =>
+              preserveExistingTaskDates(prev, refreshedTask)
+            );
+            setHistoryTasks((prev) => upsertHistoryTask(prev, refreshedTask));
+            if (isTerminalPubRunTaskStatus(refreshedTask.status)) {
+              void loadEligibleReels();
+            }
+          }
+        } catch {
+          // Preserve the original polling error; the user can still use Refresh Task.
+        }
+
         const message =
           err instanceof PubRunFastTaskError
             ? err.message

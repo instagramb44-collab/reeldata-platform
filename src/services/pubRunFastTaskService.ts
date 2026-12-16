@@ -22,7 +22,6 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_FAST_TASK_ITEMS = 100;
 const POLL_INTERVAL_MS = 2000;
-const POLL_TIMEOUT_MS = 300_000;
 const SENSITIVE_KEY_PATTERN =
   /password|token|secret|authorization|cookie|credential/i;
 
@@ -1027,13 +1026,34 @@ export async function pollPubRunFastTaskUntilTerminal(
 ): Promise<PubRunFastTaskRecord> {
   const startedAt = Date.now();
   const interval = options?.pollIntervalMs ?? POLL_INTERVAL_MS;
-  const timeout = options?.timeoutMs ?? POLL_TIMEOUT_MS;
+  // No default timeout: longer multi-Reel runs must keep updating until the
+  // backend reports a terminal status. timeoutMs remains available for tests
+  // and callers that explicitly need a bounded poll.
+  const timeout = options?.timeoutMs ?? Number.POSITIVE_INFINITY;
+  let transientErrorDelay = interval;
 
   while (Date.now() - startedAt < timeout) {
-    const task = await fetchPubRunFastTaskById(taskId, {
-      signal: options?.signal,
-      expectedUserId: options?.expectedUserId,
-    });
+    let task: PubRunFastTaskRecord;
+    try {
+      task = await fetchPubRunFastTaskById(taskId, {
+        signal: options?.signal,
+        expectedUserId: options?.expectedUserId,
+      });
+      transientErrorDelay = interval;
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+      if (
+        err instanceof PubRunFastTaskError &&
+        (err.status === 401 || err.status === 403 || err.status === 404)
+      ) {
+        throw err;
+      }
+      // A temporary network/API failure should not stop live task updates.
+      // Back off gradually, then resume the normal polling interval.
+      await sleepWithSignal(transientErrorDelay, options?.signal);
+      transientErrorDelay = Math.min(transientErrorDelay * 2, 15_000);
+      continue;
+    }
 
     options?.onProgress?.(task);
 
@@ -1045,7 +1065,7 @@ export async function pollPubRunFastTaskUntilTerminal(
   }
 
   throw new PubRunFastTaskError(
-    'Task timed out before finishing. Refresh task history to check the latest backend status.',
+    'Task polling reached its explicitly configured timeout.',
     504,
     'task_timeout',
     taskId
