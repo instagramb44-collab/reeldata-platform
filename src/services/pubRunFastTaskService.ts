@@ -22,7 +22,6 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_FAST_TASK_ITEMS = 100;
 const POLL_INTERVAL_MS = 2000;
-const POLL_TIMEOUT_MS = 300_000;
 const SENSITIVE_KEY_PATTERN =
   /password|token|secret|authorization|cookie|credential/i;
 
