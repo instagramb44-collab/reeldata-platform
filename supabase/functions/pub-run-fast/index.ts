@@ -17,7 +17,7 @@ function fail(message: string, status = 400, code?: string) {
 }
 async function rest(base: string, key: string, path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
-  headers.set("apikey", key); headers.set("Authorization", "Bearer " + key); headers.set("Content-Type", "application/json");
+  headers.set("apikey", key); headers.set("Content-Type", "application/json");
   const res = await fetch(base + "/rest/v1/" + path, { ...init, headers });
   const raw = await res.text();
   let data: any = null; try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
