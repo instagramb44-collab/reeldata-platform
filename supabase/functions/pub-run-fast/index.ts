@@ -1,5 +1,3 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
-
 const PLATFORM_URL = Deno.env.get("SUPABASE_URL") ?? "https://idsvtzsravxgxpotkfzc.supabase.co";
 const PLATFORM_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 const PLATFORM_SECRET = Deno.env.get("PLATFORM_SUPABASE_SECRET_KEY") ?? "";
