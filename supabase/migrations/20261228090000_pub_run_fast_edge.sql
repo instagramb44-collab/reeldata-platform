@@ -15,6 +15,10 @@ declare
   v_shortcode text;
   v_username text;
   v_analysis_id text;
+  v_target jsonb;
+  v_history_reels jsonb;
+  v_updated_reels jsonb;
+  v_history_id uuid;
 begin
   if p_user_id is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) < 1 or jsonb_array_length(p_items) > 100 then
     raise exception 'A verified user and 1 to 100 Fast items are required' using errcode = '22023';
@@ -65,6 +69,33 @@ begin
   insert into scraper_job_items(job_id,user_id,input_url,normalized_url,item_type,status,max_attempts)
   select v_job.id,p_user_id,x->>'reelUrl',x->>'normalizedUrl','published_date_fast','pending',1
   from jsonb_array_elements(v_unique) x;
+
+  -- Keep the shared Competitor Analysis history in sync with the queued Fast task.
+  for v_item in select value from jsonb_each(v_metadata)
+  loop
+    for v_target in select value from jsonb_array_elements(v_item->'analysisTargets')
+    loop
+      v_history_id := (v_target->>'analysisId')::uuid;
+      select reels_data into v_history_reels from competitor_analysis_history
+      where id=v_history_id and user_id=p_user_id for update;
+      if found then
+        select coalesce(jsonb_agg(case when
+          coalesce(r->>'shortcode',r->>'reelShortcode',r->>'reel_shortcode')=v_target->>'shortcode'
+          or r->>'reelUrl' like '%/'||(v_target->>'shortcode')||'/%'
+          or r->>'reel_url' like '%/'||(v_target->>'shortcode')||'/%'
+          or r->>'url' like '%/'||(v_target->>'shortcode')||'/%'
+          or r->>'permalink' like '%/'||(v_target->>'shortcode')||'/%'
+          then r || jsonb_build_object(
+            'publishedAtStatus',case when nullif(r->>'publishedAt','') is not null then 'completed' else 'waiting' end,
+            'publishedAtMethod','fast','publishedAtError',null)
+          else r end order by ord),'[]'::jsonb)
+        into v_updated_reels
+        from jsonb_array_elements(v_history_reels) with ordinality as a(r,ord);
+        update competitor_analysis_history set reels_data=v_updated_reels,updated_at=now()
+        where id=v_history_id and user_id=p_user_id;
+      end if;
+    end loop;
+  end loop;
 
   return to_jsonb(v_job);
 end;
