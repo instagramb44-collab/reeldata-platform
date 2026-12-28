@@ -33,7 +33,8 @@ begin
     v_shortcode := trim(v_item->>'shortcode');
     v_username := trim(leading '@' from trim(v_item->>'username'));
     v_analysis_id := trim(v_item->>'analysisId');
-    if v_url !~* '^https?://(www\.)?instagram\.com/(reel|reels|p)/[A-Za-z0-9_-]+/?$'
+    if v_url is null or v_shortcode is null or v_username is null or v_analysis_id is null
+       or v_url !~* '^https?://(www\.)?instagram\.com/(reel|reels|p)/[A-Za-z0-9_-]+/?$'
        or v_shortcode !~ '^[A-Za-z0-9_-]{5,20}$'
        or v_url !~ ('/' || v_shortcode || '/?$')
        or v_username !~ '^[A-Za-z0-9._]{1,30}$'
@@ -139,6 +140,7 @@ declare v_count integer;
 begin
   update scraper_job_items set status='processing',locked_at=now(),locked_by=p_worker_id
   where id=p_item_id and user_id=p_user_id and item_type='published_date_fast'
+    and exists (select 1 from scraper_jobs j where j.id=scraper_job_items.job_id and j.user_id=p_user_id and j.status <> 'cancelled')
     and (status='pending' or (status='processing' and locked_by=p_worker_id));
   get diagnostics v_count = row_count;
   return v_count=1;
@@ -289,7 +291,10 @@ begin
               or r->>'reel_url' like '%/'||(v_target->>'shortcode')||'/%'
               or r->>'url' like '%/'||(v_target->>'shortcode')||'/%'
               or r->>'permalink' like '%/'||(v_target->>'shortcode')||'/%'
-              then r || jsonb_build_object('publishedAtStatus','failed','publishedAtMethod','fast','publishedAtError',v_reason)
+              then r || jsonb_build_object(
+                'publishedAtStatus',case when nullif(r->>'publishedAt','') is not null then 'completed' else 'failed' end,
+                'publishedAtMethod','fast',
+                'publishedAtError',case when nullif(r->>'publishedAt','') is not null then null else v_reason end)
               else r end order by ord), '[]'::jsonb)
             into v_new_reels
             from jsonb_array_elements(v_reels) with ordinality as a(r,ord);
