@@ -25,6 +25,7 @@ import {
   fetchCompetitorAnalysisHistory,
 } from '../services/competitorAnalysisService';
 import {
+  createFastHelperPairingCode,
   createPubRunFastTask,
   extractEligibleFastReels,
   fetchPubRunFastHistory,
@@ -187,6 +188,9 @@ export function ReelsResearchFastPage({
 
   // Fast task submission & polling state
   const [isStartingFast, setIsStartingFast] = useState(false);
+  const [isCreatingHelperPairing, setIsCreatingHelperPairing] = useState(false);
+  const [helperPairingCode, setHelperPairingCode] = useState<string | null>(null);
+  const [helperPairingExpiresAt, setHelperPairingExpiresAt] = useState<string | null>(null);
   const [fastError, setFastError] = useState<string | null>(null);
   const [activeTask, setActiveTask] = useState<PubRunFastTaskRecord | null>(null);
   const [isLoadingTaskDetail, setIsLoadingTaskDetail] = useState(false);
@@ -664,6 +668,40 @@ export function ReelsResearchFastPage({
       historyAbortRef.current = null;
     };
   }, [loadHistory]);
+
+  const handleCreateHelperPairing = async () => {
+    if (!isAuthenticated || !currentUserId || isCreatingHelperPairing) return;
+    setIsCreatingHelperPairing(true);
+    setHelperPairingCode(null);
+    setHelperPairingExpiresAt(null);
+    try {
+      const pairing = await createFastHelperPairingCode();
+      setHelperPairingCode(pairing.code);
+      setHelperPairingExpiresAt(pairing.expiresAt);
+      onAddToast?.({
+        type: 'success',
+        title: 'Fast Helper code created',
+        message: 'Enter this one-time code in the Fast Helper pairing command on your Windows laptop.',
+      });
+    } catch (err) {
+      const message = err instanceof PubRunFastTaskError
+        ? err.message
+        : 'Unable to create a Fast Helper pairing code.';
+      onAddToast?.({ type: 'error', title: 'Pairing failed', message });
+    } finally {
+      setIsCreatingHelperPairing(false);
+    }
+  };
+
+  const handleCopyHelperPairingCode = async () => {
+    if (!helperPairingCode) return;
+    try {
+      await navigator.clipboard.writeText(helperPairingCode);
+      onAddToast?.({ type: 'success', title: 'Copied', message: 'Fast Helper pairing code copied.' });
+    } catch {
+      onAddToast?.({ type: 'warning', title: 'Copy unavailable', message: 'Select and copy the pairing code manually.' });
+    }
+  };
 
   const handleStartFastRun = async () => {
     if (!isAuthenticated || !currentUserId) return;
@@ -1305,6 +1343,50 @@ export function ReelsResearchFastPage({
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+      </section>
+
+      {/* Fast-only Local Helper pairing. This does not touch Instagram Connection. */}
+      <section
+        aria-labelledby="fast-helper-pairing-heading"
+        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 space-y-3"
+      >
+        <div>
+          <h2 id="fast-helper-pairing-heading" className="text-base font-semibold text-slate-900 dark:text-white">
+            Local Helper — Fast Pub Run
+          </h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            Pair this laptop to process Fast tasks using its existing Chrome Instagram session. This is separate from Instagram Connection and does not transfer cookies or session data.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void handleCreateHelperPairing()}
+            disabled={isCreatingHelperPairing}
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+          >
+            {isCreatingHelperPairing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
+            {isCreatingHelperPairing ? 'Generating code...' : 'Pair Local Helper'}
+          </button>
+          {helperPairingCode && (
+            <button
+              type="button"
+              onClick={() => void handleCopyHelperPairingCode()}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200"
+            >
+              Copy code
+            </button>
+          )}
+        </div>
+        {helperPairingCode && (
+          <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/20 p-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-indigo-700 dark:text-indigo-300">One-time Fast pairing code</p>
+            <p className="mt-1 font-mono text-2xl font-bold tracking-[0.18em] text-slate-900 dark:text-white">{helperPairingCode}</p>
+            <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+              Expires {new Date(helperPairingExpiresAt || '').toLocaleTimeString()} — enter it only in the Local Helper CMD window. Do not share it.
+            </p>
           </div>
         )}
       </section>
