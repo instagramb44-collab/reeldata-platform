@@ -26,7 +26,7 @@ async function rest(base: string, key: string, path: string, init: RequestInit =
   return data;
 }
 async function authenticateUser(req: Request) {
-  const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!token || !PLATFORM_ANON_KEY) return null;
   const res = await fetch(PLATFORM_URL + "/auth/v1/user", { headers: { apikey: PLATFORM_ANON_KEY, Authorization: "Bearer " + token } });
   if (!res.ok) return null;
@@ -37,7 +37,7 @@ async function sha256(value: string) {
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 async function authenticateHelper(req: Request) {
-  const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!token || token.length < 40 || token.length > 100 || !SESSIONS_SECRET) return null;
   const hash = await sha256(token);
   const rows = await rest(SESSIONS_URL, SESSIONS_SECRET, "instagram_local_pairings?select=id,user_id,status&helper_token_hash=eq." + encodeURIComponent(hash) + "&status=eq.completed&limit=1");
