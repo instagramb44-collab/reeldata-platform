@@ -245,6 +245,9 @@ export function ReelsResearchFastPage({
       setDateFilter('all');
       setSelectedKeys(new Set());
       setIsStartingFast(false);
+      setIsCreatingHelperPairing(false);
+      setHelperPairingCode(null);
+      setHelperPairingExpiresAt(null);
       setFastError(null);
       setActiveTask(null);
       setIsLoadingTaskDetail(false);
