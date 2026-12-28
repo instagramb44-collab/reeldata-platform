@@ -122,11 +122,14 @@ set search_path = public
 as $$
 declare v_ids uuid[];
 begin
-  update scraper_job_items set locked_at=now()
-  where user_id=p_user_id and item_type='published_date_fast' and status='processing'
-    and locked_by=p_worker_id and id=any(coalesce(p_item_ids,'{}'::uuid[]))
-  returning id into v_ids;
-  return coalesce(v_ids,'{}'::uuid[]);
+  with renewed as (
+    update scraper_job_items set locked_at=now()
+    where user_id=p_user_id and item_type='published_date_fast' and status='processing'
+      and locked_by=p_worker_id and id=any(coalesce(p_item_ids,'{}'::uuid[]))
+    returning id
+  )
+  select coalesce(array_agg(id),'{}'::uuid[]) into v_ids from renewed;
+  return v_ids;
 end;
 $$;
 
