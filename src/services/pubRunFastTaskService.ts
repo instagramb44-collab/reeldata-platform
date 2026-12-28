@@ -988,6 +988,29 @@ export async function createPubRunFastTask(
   });
 }
 
+export interface FastHelperPairingCode {
+  code: string;
+  expiresAt: string;
+}
+
+export async function createFastHelperPairingCode(): Promise<FastHelperPairingCode> {
+  const payload = await fetchJsonWithAuth(
+    FAST_EDGE_URL,
+    { method: 'POST', body: JSON.stringify({ action: 'create_pairing' }) }
+  );
+  const record = asObjectRecord(payload);
+  const code = typeof record?.code === 'string' ? record.code : '';
+  const expiresAt = typeof record?.expiresAt === 'string' ? record.expiresAt : '';
+  if (!/^[A-Z0-9-]{8,24}$/.test(code) || !expiresAt) {
+    throw new PubRunFastTaskError(
+      'Supabase returned an invalid Local Helper pairing code.',
+      502,
+      'invalid_pairing_response'
+    );
+  }
+  return { code, expiresAt };
+}
+
 export async function fetchPubRunFastTaskById(
   taskId: string,
   options?: {
