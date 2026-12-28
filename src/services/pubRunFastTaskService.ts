@@ -21,6 +21,7 @@ const INSTAGRAM_USERNAME_REGEX = /^[A-Za-z0-9._]{1,30}$/;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_FAST_TASK_ITEMS = 100;
+const FAST_EDGE_URL = 'https://idsvtzsravxgxpotkfzc.supabase.co/functions/v1/pub-run-fast';
 const POLL_INTERVAL_MS = 2000;
 const SENSITIVE_KEY_PATTERN =
   /password|token|secret|authorization|cookie|credential/i;
@@ -501,6 +502,7 @@ async function fetchJsonWithAuth(
   const accessToken = await getAuthenticatedPlatformAccessToken();
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${accessToken}`);
+  if (supabase) headers.set('apikey', supabase.supabaseKey);
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -972,12 +974,11 @@ export async function createPubRunFastTask(
     });
   }
 
-  const baseUrl = getReelDataApiBaseUrl();
   const payload = await fetchJsonWithAuth(
-    `${baseUrl}/api/tasks/pub-run-fast`,
+    `${FAST_EDGE_URL}`,
     {
       method: 'POST',
-      body: JSON.stringify({ items: validatedItems }),
+      body: JSON.stringify({ action: 'create', items: validatedItems }),
     },
     options?.signal
   );
@@ -999,9 +1000,8 @@ export async function fetchPubRunFastTaskById(
     throw new PubRunFastTaskError('Task ID is required.', 400, 'invalid_task_id');
   }
 
-  const baseUrl = getReelDataApiBaseUrl();
   const payload = await fetchJsonWithAuth(
-    `${baseUrl}/api/tasks/${encodeURIComponent(trimmedId)}`,
+    `${FAST_EDGE_URL}?action=get&id=${encodeURIComponent(trimmedId)}`,
     {
       method: 'GET',
       cache: 'no-store',
@@ -1081,9 +1081,8 @@ export async function fetchPubRunFastHistory(
 ): Promise<PubRunFastTaskRecord[]> {
   const safeLimit =
     Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 50) : 20;
-  const baseUrl = getReelDataApiBaseUrl();
   const payload = await fetchJsonWithAuth(
-    `${baseUrl}/api/tasks?type=pub_run_all&limit=${encodeURIComponent(String(safeLimit))}`,
+    `${FAST_EDGE_URL}?action=list&limit=${encodeURIComponent(String(safeLimit))}`,
     {
       method: 'GET',
       cache: 'no-store',
