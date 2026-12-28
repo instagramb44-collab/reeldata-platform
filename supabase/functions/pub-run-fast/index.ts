@@ -1,5 +1,4 @@
 const PLATFORM_URL = Deno.env.get("SUPABASE_URL") ?? "https://idsvtzsravxgxpotkfzc.supabase.co";
-const PLATFORM_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 const PLATFORM_SECRET = Deno.env.get("PLATFORM_SUPABASE_SECRET_KEY") ?? "";
 const SESSIONS_URL = Deno.env.get("SESSIONS_SUPABASE_URL") ?? "https://ssrzmdtdrmevydfioxba.supabase.co";
 const SESSIONS_SECRET = Deno.env.get("SESSIONS_SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -27,8 +26,8 @@ async function rest(base: string, key: string, path: string, init: RequestInit =
 }
 async function authenticateUser(req: Request) {
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
-  if (!token || !PLATFORM_ANON_KEY) return null;
-  const res = await fetch(PLATFORM_URL + "/auth/v1/user", { headers: { apikey: PLATFORM_ANON_KEY, Authorization: "Bearer " + token } });
+  if (!token || !PLATFORM_SECRET) return null;
+  const res = await fetch(PLATFORM_URL + "/auth/v1/user", { headers: { apikey: PLATFORM_SECRET, Authorization: "Bearer " + token } });
   if (!res.ok) return null;
   const user = await res.json(); return typeof user?.id === "string" ? user.id : null;
 }
@@ -122,7 +121,7 @@ async function helperClaim(body: any, userId: string) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (!PLATFORM_SECRET || !SESSIONS_SECRET || !PLATFORM_ANON_KEY) return fail("Fast Pub Run Edge Function secrets are not configured.", 503, "edge_secrets_missing");
+  if (!PLATFORM_SECRET || !SESSIONS_SECRET) return fail("Fast Pub Run Edge Function secrets are not configured.", 503, "edge_secrets_missing");
   try {
     const url = new URL(req.url);
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
