@@ -502,6 +502,7 @@ async function fetchJsonWithAuth(
   const accessToken = await getAuthenticatedPlatformAccessToken();
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${accessToken}`);
+  if (supabase) headers.set('apikey', supabase.supabaseKey);
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
