@@ -23,8 +23,8 @@ import { useAuth } from '../context/AuthContext';
 import {
   analyzeCompetitorProfile,
   CompetitorAnalysisError,
-  fetchCompetitorAnalysisById,
-  fetchCompetitorAnalysisHistory,
+  fetchCompetitorAnalysisHistoryDetailFromPlatform,
+  fetchCompetitorAnalysisHistoryFromPlatform,
   getCompetitorStatusBadgeLabel,
   isTerminalCompetitorStatus,
   parseCompetitorTargetInput,
@@ -220,7 +220,7 @@ export function CompetitorAnalysisPage({
     setHistoryError(null);
 
     try {
-      const items = await fetchCompetitorAnalysisHistory(50, {
+      const items = await fetchCompetitorAnalysisHistoryFromPlatform(50, {
         signal: controller.signal,
         expectedUserId: currentUserId,
       });
@@ -314,7 +314,7 @@ export function CompetitorAnalysisPage({
     setLoadingDetailId(item.id);
 
     try {
-      const detailed = await fetchCompetitorAnalysisById(item.id, {
+      const detailed = await fetchCompetitorAnalysisHistoryDetailFromPlatform(item.id, {
         signal: controller.signal,
         expectedUserId: currentUserId,
       });

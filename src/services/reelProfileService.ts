@@ -894,21 +894,51 @@ export function parseCreatorLookupHistoryResponse(
   });
 }
 
+/** Read-only history query. Creator extraction and history writes remain on Render.
+ * Supabase RLS and the explicit user_id predicate restrict rows to the signed-in user.
+ */
 export async function fetchCreatorLookupHistory(
   limit = 200,
   options?: { signal?: AbortSignal }
 ): Promise<CreatorLookupHistoryItem[]> {
+  if (!supabase) {
+    throw new ReelProfileLookupError(
+      'Platform Supabase is not configured.',
+      500,
+      'supabase_not_configured'
+    );
+  }
+
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const userId = authData.user?.id;
+  if (authError || !userId) {
+    throw new ReelProfileLookupError(
+      'Your session has expired. Please sign in again.',
+      401,
+      'unauthenticated'
+    );
+  }
+
   const safeLimit =
     Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 200) : 200;
-  const baseUrl = getReelDataApiBaseUrl();
-  const rawPayload = await fetchJsonWithAuth(
-    `${baseUrl}/api/creator-lookups/history?limit=${encodeURIComponent(String(safeLimit))}`,
-    {
-      method: 'GET',
-      cache: 'no-store',
-    },
-    options?.signal
-  );
+  const { data, error } = await supabase
+    .from('creator_lookup_history')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(safeLimit)
+    .abortSignal(options?.signal ?? new AbortController().signal);
 
-  return parseCreatorLookupHistoryResponse(rawPayload);
+  if (error) {
+    if (options?.signal?.aborted || error.name === 'AbortError') {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    throw new ReelProfileLookupError(
+      `Unable to load creator lookup history from Platform Supabase (${error.message}).`,
+      0,
+      'supabase_history_read_failed'
+    );
+  }
+
+  return parseCreatorLookupHistoryResponse({ items: data ?? [] });
 }

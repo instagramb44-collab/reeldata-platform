@@ -12,7 +12,7 @@ export const isSupabaseConfigured = Boolean(
 );
 
 export const SUPABASE_CONFIG_ERROR =
-  'Supabase authentication is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local for the reeldata-sessions project.';
+  'Supabase authentication is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env.local for the ReelData Platform Supabase project.';
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabasePublishableKey, {
