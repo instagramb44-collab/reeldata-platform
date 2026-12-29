@@ -8,7 +8,7 @@ export const isSupabaseConfigured = Boolean(
   supabaseUrl &&
     supabasePublishableKey &&
     supabaseUrl.startsWith('https://') &&
-    supabasePublishableKey !== 'YOUR_REELDATA_PLATFORM_PUBLISHABLE_KEY'
+    supabasePublishableKey !== 'YOUR_REELDATA_SESSIONS_PUBLISHABLE_KEY'
 );
 
 export const SUPABASE_CONFIG_ERROR =
