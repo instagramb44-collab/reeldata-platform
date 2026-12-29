@@ -22,7 +22,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import {
   CompetitorAnalysisError,
-  fetchCompetitorAnalysisHistory,
+  fetchCompetitorAnalysisHistoryFromPlatform,
 } from '../services/competitorAnalysisService';
 import {
   createFastHelperPairingCode,
@@ -283,7 +283,7 @@ export function ReelsResearchFastPage({
     setEligibleError(null);
 
     try {
-      const items = await fetchCompetitorAnalysisHistory(200, {
+      const items = await fetchCompetitorAnalysisHistoryFromPlatform(200, {
         signal: controller.signal,
         expectedUserId: userIdSnapshot,
       });

@@ -1097,6 +1097,54 @@ function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Fast page only: load the shared Competitor Analysis history directly from
+ * the Platform Supabase project. This avoids routing the Fast page's source
+ * dataset read through the Render API/Cloudflare edge. RLS and an explicit
+ * user_id filter keep the query scoped to the signed-in account.
+ */
+export async function fetchCompetitorAnalysisHistoryFromPlatform(
+  limit = 50,
+  options?: { signal?: AbortSignal; expectedUserId?: string | null }
+): Promise<CompetitorAnalysisRecord[]> {
+  if (!supabase) {
+    throw new CompetitorAnalysisError(
+      'Platform Supabase is not configured.',
+      500,
+      'supabase_not_configured'
+    );
+  }
+  const userId = options?.expectedUserId;
+  if (!userId) {
+    throw new CompetitorAnalysisError(
+      'A signed-in user is required to load Reels history.',
+      401,
+      'unauthenticated'
+    );
+  }
+
+  const safeLimit =
+    Number.isFinite(limit) && limit > 0 ? Math.min(Math.floor(limit), 200) : 50;
+  const { data, error } = await supabase
+    .from('competitor_analysis_history')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(safeLimit)
+    .abortSignal(options?.signal ?? new AbortController().signal);
+
+  if (error) {
+    if (isAbortError(error)) throw error;
+    throw new CompetitorAnalysisError(
+      `Unable to load shared Reels history from Platform Supabase (${error.message}).`,
+      0,
+      'supabase_history_read_failed'
+    );
+  }
+
+  return parseCompetitorAnalysisHistoryResponse(data ?? [], userId);
+}
+
 export async function fetchCompetitorAnalysisHistory(
   limit = 50,
   options?: { signal?: AbortSignal; expectedUserId?: string | null }
