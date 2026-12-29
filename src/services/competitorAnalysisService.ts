@@ -1173,6 +1173,56 @@ export async function fetchCompetitorAnalysisHistory(
   );
 }
 
+/** Read a single saved analysis from Platform Supabase for the history UI only.
+ * Live analysis polling continues to use the Render-backed fetchCompetitorAnalysisById.
+ */
+export async function fetchCompetitorAnalysisHistoryDetailFromPlatform(
+  analysisId: string,
+  options?: { signal?: AbortSignal; expectedUserId?: string | null }
+): Promise<CompetitorAnalysisRecord> {
+  if (!supabase) {
+    throw new CompetitorAnalysisError(
+      'Platform Supabase is not configured.',
+      500,
+      'supabase_not_configured'
+    );
+  }
+  const userId = options?.expectedUserId;
+  if (!userId) {
+    throw new CompetitorAnalysisError(
+      'A signed-in user is required to view this analysis.',
+      401,
+      'unauthenticated'
+    );
+  }
+
+  const { data, error } = await supabase
+    .from('competitor_analysis_history')
+    .select('*')
+    .eq('id', analysisId)
+    .eq('user_id', userId)
+    .maybeSingle()
+    .abortSignal(options?.signal ?? new AbortController().signal);
+
+  if (error) {
+    if (isAbortError(error)) throw error;
+    throw new CompetitorAnalysisError(
+      `Unable to load analysis details from Platform Supabase (${error.message}).`,
+      0,
+      'supabase_history_detail_read_failed'
+    );
+  }
+  if (!data) {
+    throw new CompetitorAnalysisError(
+      'This competitor analysis was not found in your history.',
+      404,
+      'analysis_not_found'
+    );
+  }
+
+  return parseCompetitorAnalysisRecord(data);
+}
+
 export async function fetchCompetitorAnalysisById(
   analysisId: string,
   options?: { signal?: AbortSignal; expectedUserId?: string | null }
