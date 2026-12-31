@@ -674,6 +674,10 @@ function parseCompetitorReelItem(
     [item],
     ['comments', 'commentCount', 'comment_count']
   );
+  const shares = pickNullableNumber(
+    [item],
+    ['shares', 'shareCount', 'share_count', 'reshare_count']
+  );
   const durationSeconds = pickNullableNumber(
     [item],
     ['durationSeconds', 'duration_seconds', 'duration', 'videoDuration']
@@ -693,6 +697,7 @@ function parseCompetitorReelItem(
     views,
     likes,
     comments,
+    shares,
     publishedAt,
     publishedAtStatus:
       item.publishedAtStatus === 'waiting' ||

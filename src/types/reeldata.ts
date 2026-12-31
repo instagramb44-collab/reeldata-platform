@@ -4,6 +4,7 @@ export type NavPage =
   | 'competitor-analysis'
   | 'reels-research'
   | 'reels-research-fast'
+  | 'extracted-engagement'
   | 'creator-history'
   | 'jobs'
   | 'extracted'
@@ -246,6 +247,7 @@ export interface CompetitorReelItem {
   views: number | null;
   likes: number | null;
   comments: number | null;
+  shares?: number | null;
   publishedAt: string | null;
   publishedAtStatus?: 'waiting' | 'processing' | 'completed' | 'failed' | 'unavailable' | null;
   publishedAtError?: string | null;
