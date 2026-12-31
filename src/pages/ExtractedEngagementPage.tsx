@@ -164,7 +164,17 @@ export function ExtractedEngagementPage() {
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div className="overflow-x-auto">
-          <table className="min-w-[1050px] w-full text-left text-sm">
+          <table className="min-w-[1040px] w-full table-fixed text-left text-sm">
+            <colgroup>
+              <col className="w-[190px]" />
+              <col className="w-[130px]" />
+              <col className="w-[150px]" />
+              <col className="w-[120px]" />
+              <col className="w-[110px]" />
+              <col className="w-[110px]" />
+              <col className="w-[120px]" />
+              <col className="w-[110px]" />
+            </colgroup>
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
               <tr>
                 <th className="px-4 py-3">Reel URL</th>
