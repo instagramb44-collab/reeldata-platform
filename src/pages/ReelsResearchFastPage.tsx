@@ -1631,6 +1631,36 @@ export function ReelsResearchFastPage({
             <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${activeMatrixTask.totalCount ? Math.round(((activeMatrixTask.completedCount + activeMatrixTask.failedCount) / activeMatrixTask.totalCount) * 100) : 0}%` }} />
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">Extracting Likes, Comments and Shares. Missing Instagram metrics remain blank; existing saved values are preserved.</p>
+          {activeMatrixTask.items.length > 0 && (
+            <div className="max-h-[320px] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <table className="w-full min-w-[650px] text-left text-xs">
+                <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">Reel</th>
+                    <th className="px-3 py-2">Username</th>
+                    <th className="px-3 py-2 text-right">Likes</th>
+                    <th className="px-3 py-2 text-right">Comments</th>
+                    <th className="px-3 py-2 text-right">Shares</th>
+                    <th className="px-3 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {activeMatrixTask.items.map((item) => (
+                    <tr key={item.id}>
+                      <td className="px-3 py-2">
+                        <a href={item.reelUrl} target="_blank" rel="noopener noreferrer" className="font-mono text-indigo-600 dark:text-indigo-400 hover:underline" title={item.reelUrl}>{item.shortcode || 'Open Reel'}</a>
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap">{item.username ? '@' + item.username : '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums">{item.likes ?? '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums">{item.comments ?? '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums">{item.shares ?? '—'}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{item.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           {activeMatrixTask.errorMessage && <p className="text-xs text-rose-600 dark:text-rose-400">{activeMatrixTask.errorMessage}</p>}
         </section>
       )}
