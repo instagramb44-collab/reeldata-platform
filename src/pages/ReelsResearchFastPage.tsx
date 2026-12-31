@@ -39,6 +39,14 @@ import {
   PubRunFastTaskError,
   runFailedFastReelsUsingSlow,
 } from '../services/pubRunFastTaskService';
+import {
+  createMatrixRunTask,
+  fetchMatrixRunHistory,
+  isTerminalMatrixRunStatus,
+  MatrixRunError,
+  pollMatrixRunTaskUntilTerminal,
+} from '../services/matrixRunService';
+import type { MatrixRunTaskRecord } from '../services/matrixRunService';
 import type {
   EligibleFastReelRecord,
   PubRunFastTaskRecord,
@@ -194,6 +202,9 @@ export function ReelsResearchFastPage({
   const [fastError, setFastError] = useState<string | null>(null);
   const [activeTask, setActiveTask] = useState<PubRunFastTaskRecord | null>(null);
   const [isLoadingTaskDetail, setIsLoadingTaskDetail] = useState(false);
+  const [isStartingMatrix, setIsStartingMatrix] = useState(false);
+  const [matrixError, setMatrixError] = useState<string | null>(null);
+  const [activeMatrixTask, setActiveMatrixTask] = useState<MatrixRunTaskRecord | null>(null);
 
   // Slow fallback state (via POST /api/tasks/pub-run-fast/:taskId/run-failed-using-slow)
   const [isStartingSlow, setIsStartingSlow] = useState(false);
@@ -215,6 +226,8 @@ export function ReelsResearchFastPage({
   const slowAbortRef = useRef<AbortController | null>(null);
   const historyAbortRef = useRef<AbortController | null>(null);
   const detailAbortRef = useRef<AbortController | null>(null);
+  const matrixAbortRef = useRef<AbortController | null>(null);
+  const matrixHistoryAbortRef = useRef<AbortController | null>(null);
   const eligibleRefreshTimersRef = useRef<number[]>([]);
 
   currentUserIdRef.current = currentUserId;
@@ -232,6 +245,10 @@ export function ReelsResearchFastPage({
     historyAbortRef.current = null;
     detailAbortRef.current?.abort();
     detailAbortRef.current = null;
+    matrixAbortRef.current?.abort();
+    matrixAbortRef.current = null;
+    matrixHistoryAbortRef.current?.abort();
+    matrixHistoryAbortRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -254,6 +271,9 @@ export function ReelsResearchFastPage({
       setFastError(null);
       setActiveTask(null);
       setIsLoadingTaskDetail(false);
+      setIsStartingMatrix(false);
+      setMatrixError(null);
+      setActiveMatrixTask(null);
       setIsStartingSlow(false);
       setSlowError(null);
       setSlowFallbackNotice(null);
@@ -718,8 +738,8 @@ export function ReelsResearchFastPage({
       setHelperPairingExpiresAt(pairing.expiresAt);
       onAddToast?.({
         type: 'success',
-        title: 'Fast Helper code created',
-        message: 'Enter this one-time code in the Fast Helper pairing command on your Windows laptop.',
+        title: 'Local Helper pairing code created',
+        message: 'Enter this one-time code in the Local Helper pairing command on your Windows laptop. The paired worker handles Fast Pub Run and Matrix Run.',
       });
     } catch (err) {
       const message = err instanceof PubRunFastTaskError
@@ -1392,10 +1412,10 @@ export function ReelsResearchFastPage({
       >
         <div>
           <h2 id="fast-helper-pairing-heading" className="text-base font-semibold text-slate-900 dark:text-white">
-            Local Helper — Fast Pub Run
+            Local Helper — Fast Pub Run and Matrix Run
           </h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Pair this laptop to process Fast tasks using its existing Chrome Instagram session. This is separate from Instagram Connection and does not transfer cookies or session data.
+            Pair this laptop once to process Fast Pub Run and Matrix Run using its existing Chrome Instagram session. Keep the Local Helper worker running while either task is queued. This is separate from Instagram Connection and does not transfer cookies or session data.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -1420,7 +1440,7 @@ export function ReelsResearchFastPage({
         </div>
         {helperPairingCode && (
           <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/20 p-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-indigo-700 dark:text-indigo-300">One-time Fast pairing code</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-indigo-700 dark:text-indigo-300">One-time Local Helper pairing code</p>
             <p className="mt-1 font-mono text-2xl font-bold tracking-[0.18em] text-slate-900 dark:text-white">{helperPairingCode}</p>
             <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
               Expires {new Date(helperPairingExpiresAt || '').toLocaleTimeString()} — enter it only in the Local Helper CMD window. Do not share it.
