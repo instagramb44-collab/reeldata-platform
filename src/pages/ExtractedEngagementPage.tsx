@@ -55,13 +55,17 @@ function toRows(analyses: CompetitorAnalysisRecord[]): EngagementRow[] {
         shares: reel.shares ?? null,
       };
       const previous = rows.get(key);
-      if (!previous || (!previous.publishedAt && row.publishedAt) ||
-          (previous.shares === null && row.shares !== null)) {
-        rows.set(key, { ...previous, ...row,
-          publishedAt: row.publishedAt || previous?.publishedAt || null,
-          shares: row.shares ?? previous?.shares ?? null,
-        });
-      }
+      rows.set(key, previous ? {
+        ...previous,
+        reelUrl: row.reelUrl || previous.reelUrl,
+        username: row.username || previous.username,
+        publishedAt: row.publishedAt ?? previous.publishedAt,
+        followers: row.followers ?? previous.followers,
+        views: row.views ?? previous.views,
+        likes: row.likes ?? previous.likes,
+        comments: row.comments ?? previous.comments,
+        shares: row.shares ?? previous.shares,
+      } : row);
     }
   }
   return [...rows.values()];
