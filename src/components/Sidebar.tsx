@@ -54,6 +54,7 @@ export function Sidebar({
     { id: 'competitor-analysis', label: 'Competitor Analysis', icon: BarChart3 },
     { id: 'reels-research', label: 'Reels Research', icon: Film },
     { id: 'reels-research-fast', label: 'Reels Research Fast', icon: Zap },
+    { id: 'extracted-engagement', label: 'Extracted Engagement', icon: BarChart3 },
     { id: 'creator-history', label: 'Creator Lookup History', icon: History },
     {
       id: 'jobs',
