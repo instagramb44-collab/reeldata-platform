@@ -24,6 +24,7 @@ import { ConnectInstaPage } from './pages/ConnectInstaPage';
 import { LoginPage } from './pages/LoginPage';
 import { ProcessingJobsPage } from './pages/ProcessingJobsPage';
 import { ReelsResearchFastPage } from './pages/ReelsResearchFastPage';
+import { ExtractedEngagementPage } from './pages/ExtractedEngagementPage';
 import { ReelsResearchPage } from './pages/ReelsResearchPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -51,6 +52,7 @@ const PAGE_TITLES: Record<NavPage, string> = {
   'competitor-analysis': 'Competitor Analysis',
   'reels-research': 'Reels Research',
   'reels-research-fast': 'Reels Research Fast',
+  'extracted-engagement': 'Extracted Engagement',
   'creator-history': 'Creator Lookup History',
   jobs: 'Processing Jobs',
   extracted: 'Extracted Data',
@@ -603,6 +605,10 @@ export default function App() {
 
           {activePage === 'reels-research' && (
             <ReelsResearchPage onNavigate={setActivePage} />
+          )}
+
+          {activePage === 'extracted-engagement' && (
+            <ExtractedEngagementPage />
           )}
 
           {activePage === 'reels-research-fast' && (
