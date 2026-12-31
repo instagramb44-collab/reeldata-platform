@@ -186,7 +186,7 @@ export function ExtractedEngagementPage() {
                 <tr key={row.key} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                   <td className="max-w-[250px] px-4 py-3">
                     <a href={row.reelUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 truncate font-medium text-indigo-600 hover:underline dark:text-indigo-400">
-                      {row.reelUrl.replace(/^https?:\/\//, '')}<ExternalLink className="h-3 w-3 shrink-0" />
+                      <span title={row.reelUrl}>instagram.com/...</span><ExternalLink className="h-3 w-3 shrink-0" />
                     </a>
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">@{row.username || '—'}</td>
