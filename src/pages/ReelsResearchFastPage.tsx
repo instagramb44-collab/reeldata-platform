@@ -1247,6 +1247,7 @@ export function ReelsResearchFastPage({
                 onClick={handleStartMatrixRun}
                 disabled={
                   isStartingMatrix ||
+                  (activeMatrixTask !== null && !isTerminalMatrixRunStatus(activeMatrixTask.status)) ||
                   isStartingFast ||
                   isStartingSlow ||
                   selectedEligibleReels.length === 0 ||
@@ -1259,7 +1260,13 @@ export function ReelsResearchFastPage({
                 ) : (
                   <BarChart3 className="w-4 h-4" aria-hidden="true" />
                 )}
-                <span>{isStartingMatrix ? 'Starting Matrix Run...' : 'Matrix Run'}</span>
+                <span>{
+                  isStartingMatrix
+                    ? 'Starting Matrix Run...'
+                    : activeMatrixTask && !isTerminalMatrixRunStatus(activeMatrixTask.status)
+                      ? 'Matrix Run in progress'
+                      : 'Matrix Run'
+                }</span>
               </button>
             </div>
           </div>
