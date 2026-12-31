@@ -275,9 +275,14 @@ export async function fetchMatrixRunHistory(
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
   return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(resolve, ms);
+    const finish = () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, ms);
     const onAbort = () => {
       window.clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       reject(new DOMException('Aborted', 'AbortError'));
     };
     signal?.addEventListener('abort', onAbort, { once: true });
