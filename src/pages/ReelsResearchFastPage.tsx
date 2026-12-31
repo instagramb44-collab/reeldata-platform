@@ -215,10 +215,13 @@ export function ReelsResearchFastPage({
   const slowAbortRef = useRef<AbortController | null>(null);
   const historyAbortRef = useRef<AbortController | null>(null);
   const detailAbortRef = useRef<AbortController | null>(null);
+  const eligibleRefreshTimersRef = useRef<number[]>([]);
 
   currentUserIdRef.current = currentUserId;
 
   const abortAllRequests = useCallback(() => {
+    eligibleRefreshTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    eligibleRefreshTimersRef.current = [];
     eligibleAbortRef.current?.abort();
     eligibleAbortRef.current = null;
     fastAbortRef.current?.abort();
@@ -318,11 +321,43 @@ export function ReelsResearchFastPage({
     }
   }, [isAuthenticated, currentUserId]);
 
+  // A Fast task can become terminal just before its saved dates are visible in
+  // the shared history read. Retry that read briefly so the page catches up
+  // without requiring a full browser refresh.
+  const refreshEligibleReelsAfterTask = useCallback(() => {
+    void loadEligibleReels();
+    eligibleRefreshTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    eligibleRefreshTimersRef.current = [
+      window.setTimeout(() => void loadEligibleReels(), 1500),
+      window.setTimeout(() => void loadEligibleReels(), 4000),
+    ];
+  }, [loadEligibleReels]);
+
   useEffect(() => {
     void loadEligibleReels();
     return () => {
       eligibleAbortRef.current?.abort();
       eligibleAbortRef.current = null;
+    };
+  }, [loadEligibleReels]);
+
+  // Refresh saved dates when the user returns to this page/tab (for example,
+  // after opening an Instagram Reel link in another tab).
+  useEffect(() => {
+    let lastRefreshAt = 0;
+    const refreshOnReturn = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastRefreshAt < 1500) return;
+      lastRefreshAt = now;
+      void loadEligibleReels();
+    };
+
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    return () => {
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
     };
   }, [loadEligibleReels]);
 
@@ -465,8 +500,8 @@ export function ReelsResearchFastPage({
         setActiveTask((prev) => preserveExistingTaskDates(prev, finalTask));
         setHistoryTasks((prev) => upsertHistoryTask(prev, finalTask));
 
-        // Reload Competitor Analysis history so newly persisted publishedAt dates reflect in eligible Reels too
-        void loadEligibleReels();
+        // Refresh now and retry briefly so newly persisted dates appear without a browser reload.
+        refreshEligibleReelsAfterTask();
 
         if (finalTask.status === 'Completed') {
           onAddToast?.({
@@ -512,7 +547,7 @@ export function ReelsResearchFastPage({
             );
             setHistoryTasks((prev) => upsertHistoryTask(prev, refreshedTask));
             if (isTerminalPubRunTaskStatus(refreshedTask.status)) {
-              void loadEligibleReels();
+              refreshEligibleReelsAfterTask();
             }
           }
         } catch {
@@ -530,7 +565,7 @@ export function ReelsResearchFastPage({
         }
       }
     },
-    [onAddToast, loadEligibleReels]
+    [onAddToast, loadEligibleReels, refreshEligibleReelsAfterTask]
   );
 
   const loadTaskById = useCallback(
