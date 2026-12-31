@@ -1242,8 +1242,34 @@ export function ReelsResearchFastPage({
                     : 'Start Fast Pub Run'}
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={handleStartMatrixRun}
+                disabled={
+                  isStartingMatrix ||
+                  isStartingFast ||
+                  isStartingSlow ||
+                  selectedEligibleReels.length === 0 ||
+                  selectedEligibleReels.length > MAX_FAST_TASK_ITEMS
+                }
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-600/50 text-white text-xs sm:text-sm font-medium shadow-xs transition-colors disabled:cursor-not-allowed"
+              >
+                {isStartingMatrix ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <BarChart3 className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>{isStartingMatrix ? 'Starting Matrix Run...' : 'Matrix Run'}</span>
+              </button>
             </div>
           </div>
+
+          {matrixError && (
+            <div role="alert" className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{matrixError}</span>
+            </div>
+          )}
 
           {fastError && (
             <div
@@ -1561,6 +1587,46 @@ export function ReelsResearchFastPage({
           </div>
         )}
       </section>
+
+      {activeMatrixTask && (
+        <section aria-labelledby="matrix-processing-heading" className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 id="matrix-processing-heading" className="font-display text-base font-semibold text-slate-900 dark:text-white">Matrix Run — Engagement Extraction</h3>
+                <span className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                  activeMatrixTask.status === 'Completed'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300'
+                    : activeMatrixTask.status === 'Failed' || activeMatrixTask.status === 'Partially Completed'
+                      ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300'
+                      : 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-300'
+                }`}>{activeMatrixTask.status}</span>
+              </div>
+              <p className="mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">Task ID: {activeMatrixTask.id}</p>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Local Chrome • batches of 5</p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              ['Total', activeMatrixTask.totalCount],
+              ['Pending', activeMatrixTask.pendingCount],
+              ['Processing', activeMatrixTask.processingCount],
+              ['Completed', activeMatrixTask.completedCount],
+              ['Failed', activeMatrixTask.failedCount],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 px-3 py-2">
+                <p className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
+                <p className="mt-1 text-lg font-mono font-semibold text-slate-900 dark:text-white">{value}</p>
+              </div>
+            ))}
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${activeMatrixTask.totalCount ? Math.round(((activeMatrixTask.completedCount + activeMatrixTask.failedCount) / activeMatrixTask.totalCount) * 100) : 0}%` }} />
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Extracting Likes, Comments and Shares. Missing Instagram metrics remain blank; existing saved values are preserved.</p>
+          {activeMatrixTask.errorMessage && <p className="text-xs text-rose-600 dark:text-rose-400">{activeMatrixTask.errorMessage}</p>}
+        </section>
+      )}
 
       {/* Processing & Results Section */}
       {isLoadingTaskDetail && !activeTask && (
