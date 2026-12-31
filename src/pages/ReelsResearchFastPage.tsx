@@ -588,6 +588,52 @@ export function ReelsResearchFastPage({
     [onAddToast, loadEligibleReels, refreshEligibleReelsAfterTask]
   );
 
+  const startMatrixPolling = useCallback(
+    async (taskId: string, userIdSnapshot: string) => {
+      matrixAbortRef.current?.abort();
+      const controller = new AbortController();
+      matrixAbortRef.current = controller;
+      try {
+        const finalTask = await pollMatrixRunTaskUntilTerminal(taskId, {
+          signal: controller.signal,
+          expectedUserId: userIdSnapshot,
+          onProgress: (updatedTask) => {
+            if (controller.signal.aborted || currentUserIdRef.current !== userIdSnapshot) return;
+            setActiveMatrixTask(updatedTask);
+          },
+        });
+        if (controller.signal.aborted || currentUserIdRef.current !== userIdSnapshot) return;
+        setActiveMatrixTask(finalTask);
+        refreshEligibleReelsAfterTask();
+        if (finalTask.status === 'Completed') {
+          onAddToast?.({
+            type: 'success',
+            title: 'Matrix Run completed',
+            message: `Extracted engagement metrics for ${finalTask.completedCount} of ${finalTask.totalCount} Reels.`,
+          });
+        } else if (finalTask.status === 'Partially Completed') {
+          onAddToast?.({
+            type: 'warning',
+            title: 'Matrix Run partially completed',
+            message: `${finalTask.completedCount} completed, ${finalTask.failedCount} unavailable or failed.`,
+          });
+        } else if (finalTask.status === 'Failed') {
+          onAddToast?.({
+            type: 'error',
+            title: 'Matrix Run failed',
+            message: finalTask.errorMessage || 'Unable to extract engagement metrics.',
+          });
+        }
+      } catch (error) {
+        if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return;
+        setMatrixError(error instanceof MatrixRunError ? error.message : 'Unable to poll Matrix Run task.');
+      } finally {
+        if (matrixAbortRef.current === controller) matrixAbortRef.current = null;
+      }
+    },
+    [onAddToast, refreshEligibleReelsAfterTask]
+  );
+
   const loadTaskById = useCallback(
     async (
       taskId: string,
@@ -727,6 +773,32 @@ export function ReelsResearchFastPage({
     };
   }, [loadHistory]);
 
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) {
+      setActiveMatrixTask(null);
+      return;
+    }
+    const userIdSnapshot = currentUserId;
+    matrixHistoryAbortRef.current?.abort();
+    const controller = new AbortController();
+    matrixHistoryAbortRef.current = controller;
+    void fetchMatrixRunHistory(HISTORY_LIMIT, {
+      signal: controller.signal,
+      expectedUserId: userIdSnapshot,
+    }).then((tasks) => {
+      if (controller.signal.aborted || currentUserIdRef.current !== userIdSnapshot) return;
+      setActiveMatrixTask(tasks[0] || null);
+      const running = tasks.find((task) => !isTerminalMatrixRunStatus(task.status));
+      if (running) void startMatrixPolling(running.id, userIdSnapshot);
+    }).catch((error) => {
+      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return;
+      setMatrixError(error instanceof MatrixRunError ? error.message : 'Unable to load Matrix Run history.');
+    }).finally(() => {
+      if (matrixHistoryAbortRef.current === controller) matrixHistoryAbortRef.current = null;
+    });
+    return () => controller.abort();
+  }, [isAuthenticated, currentUserId, startMatrixPolling]);
+
   const handleCreateHelperPairing = async () => {
     if (!isAuthenticated || !currentUserId || isCreatingHelperPairing) return;
     setIsCreatingHelperPairing(true);
@@ -849,6 +921,47 @@ export function ReelsResearchFastPage({
       if (!controller.signal.aborted) {
         setIsStartingFast(false);
       }
+    }
+  };
+
+  const handleStartMatrixRun = async () => {
+    if (!isAuthenticated || !currentUserId) return;
+    if (selectedEligibleReels.length === 0) {
+      setMatrixError('Select at least one Reel to start Matrix Run.');
+      return;
+    }
+    if (selectedEligibleReels.length > MAX_FAST_TASK_ITEMS) {
+      setMatrixError(`Maximum ${MAX_FAST_TASK_ITEMS} Reels allowed per Matrix Run task.`);
+      return;
+    }
+    const userIdSnapshot = currentUserId;
+    setIsStartingMatrix(true);
+    setMatrixError(null);
+    try {
+      const task = await createMatrixRunTask(
+        selectedEligibleReels.map((reel) => ({
+          reelUrl: reel.reelUrl,
+          username: reel.username,
+          shortcode: reel.shortcode,
+          analysisId: reel.analysisId,
+        })),
+        { expectedUserId: userIdSnapshot }
+      );
+      if (currentUserIdRef.current !== userIdSnapshot) return;
+      setActiveMatrixTask(task);
+      setSelectedKeys(new Set());
+      onAddToast?.({
+        type: 'info',
+        title: 'Matrix Run started',
+        message: `Queued ${task.totalCount} ${task.totalCount === 1 ? 'Reel' : 'Reels'} for local engagement extraction.`,
+      });
+      if (!isTerminalMatrixRunStatus(task.status)) void startMatrixPolling(task.id, userIdSnapshot);
+    } catch (error) {
+      const message = error instanceof MatrixRunError ? error.message : 'Unable to start Matrix Run.';
+      setMatrixError(message);
+      onAddToast?.({ type: 'error', title: 'Matrix Run error', message });
+    } finally {
+      setIsStartingMatrix(false);
     }
   };
 
