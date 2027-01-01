@@ -1368,3 +1368,37 @@ export async function analyzeCompetitorProfile(
     record.id
   );
 }
+
+/**
+ * Permanently removes selected Instagram Reels from the signed-in user's
+ * shared history. The database function removes each shortcode from every
+ * saved analysis record, keeping Reels Research and Extracted Engagement in sync.
+ */
+export async function deleteSharedReelsFromDataset(shortcodes: string[]): Promise<number> {
+  if (!supabase) {
+    throw new CompetitorAnalysisError('Platform Supabase is not configured.', 500, 'supabase_not_configured');
+  }
+  const uniqueShortcodes = Array.from(new Set(
+    shortcodes
+      .filter((value): value is string => typeof value === 'string')
+      .map((value) => value.trim())
+      .filter((value) => /^[A-Za-z0-9_-]{5,20}$/.test(value))
+  ));
+  if (uniqueShortcodes.length < 1 || uniqueShortcodes.length > 100) {
+    throw new CompetitorAnalysisError('Select between 1 and 100 valid Reels before deleting.', 400, 'invalid_delete_selection');
+  }
+
+  const { data, error } = await supabase.rpc('reeldata_delete_shared_reels', {
+    p_shortcodes: uniqueShortcodes,
+  });
+  if (error) {
+    throw new CompetitorAnalysisError(
+      `Unable to delete selected Reels from the shared dataset (${error.message}).`,
+      0,
+      'supabase_history_delete_failed'
+    );
+  }
+  const deletedCount = Number(data);
+  return Number.isFinite(deletedCount) && deletedCount > 0 ? Math.floor(deletedCount) : 0;
+}
+
