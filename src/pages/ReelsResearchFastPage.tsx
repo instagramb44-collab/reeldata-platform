@@ -46,7 +46,7 @@ import {
   MatrixRunError,
   pollMatrixRunTaskUntilTerminal,
 } from '../services/matrixRunService';
-import type { MatrixRunTaskRecord } from '../services/matrixRunService';
+import type { MatrixRunTaskItem, MatrixRunTaskRecord } from '../services/matrixRunService';
 import type {
   EligibleFastReelRecord,
   PubRunFastTaskRecord,
@@ -122,6 +122,16 @@ function upsertHistoryTask(
     (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
   );
   return next.slice(0, HISTORY_LIMIT);
+}
+
+function upsertMatrixHistoryTask(
+  prev: MatrixRunTaskRecord[],
+  updated: MatrixRunTaskRecord
+): MatrixRunTaskRecord[] {
+  if (!updated.id) return prev;
+  return [updated, ...prev.filter((item) => item.id !== updated.id)]
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+    .slice(0, HISTORY_LIMIT);
 }
 
 function preserveExistingTaskDates(
@@ -205,6 +215,7 @@ export function ReelsResearchFastPage({
   const [isStartingMatrix, setIsStartingMatrix] = useState(false);
   const [matrixError, setMatrixError] = useState<string | null>(null);
   const [activeMatrixTask, setActiveMatrixTask] = useState<MatrixRunTaskRecord | null>(null);
+  const [matrixHistoryTasks, setMatrixHistoryTasks] = useState<MatrixRunTaskRecord[]>([]);
 
   // Slow fallback state (via POST /api/tasks/pub-run-fast/:taskId/run-failed-using-slow)
   const [isStartingSlow, setIsStartingSlow] = useState(false);
@@ -274,6 +285,7 @@ export function ReelsResearchFastPage({
       setIsStartingMatrix(false);
       setMatrixError(null);
       setActiveMatrixTask(null);
+      setMatrixHistoryTasks([]);
       setIsStartingSlow(false);
       setSlowError(null);
       setSlowFallbackNotice(null);
@@ -600,10 +612,12 @@ export function ReelsResearchFastPage({
           onProgress: (updatedTask) => {
             if (controller.signal.aborted || currentUserIdRef.current !== userIdSnapshot) return;
             setActiveMatrixTask(updatedTask);
+            setMatrixHistoryTasks((prev) => upsertMatrixHistoryTask(prev, updatedTask));
           },
         });
         if (controller.signal.aborted || currentUserIdRef.current !== userIdSnapshot) return;
         setActiveMatrixTask(finalTask);
+        setMatrixHistoryTasks((prev) => upsertMatrixHistoryTask(prev, finalTask));
         refreshEligibleReelsAfterTask();
         if (finalTask.status === 'Completed') {
           onAddToast?.({
@@ -776,6 +790,7 @@ export function ReelsResearchFastPage({
   useEffect(() => {
     if (!isAuthenticated || !currentUserId) {
       setActiveMatrixTask(null);
+      setMatrixHistoryTasks([]);
       return;
     }
     const userIdSnapshot = currentUserId;
@@ -787,6 +802,7 @@ export function ReelsResearchFastPage({
       expectedUserId: userIdSnapshot,
     }).then((tasks) => {
       if (controller.signal.aborted || currentUserIdRef.current !== userIdSnapshot) return;
+      setMatrixHistoryTasks(tasks);
       setActiveMatrixTask(tasks[0] || null);
       const running = tasks.find((task) => !isTerminalMatrixRunStatus(task.status));
       if (running) void startMatrixPolling(running.id, userIdSnapshot);
@@ -949,6 +965,7 @@ export function ReelsResearchFastPage({
       );
       if (currentUserIdRef.current !== userIdSnapshot) return;
       setActiveMatrixTask(task);
+      setMatrixHistoryTasks((prev) => upsertMatrixHistoryTask(prev, task));
       setSelectedKeys(new Set());
       onAddToast?.({
         type: 'info',
@@ -966,6 +983,19 @@ export function ReelsResearchFastPage({
   };
 
   // Only failed Fast items (status === 'Failed' and itemType === 'published_date_fast') are retried by the backend endpoint.
+  const matrixStatusByShortcode = useMemo(() => {
+    const statusByShortcode = new Map<string, MatrixRunTaskItem['status']>();
+    for (const task of matrixHistoryTasks) {
+      for (const item of task.items) {
+        const shortcode = item.shortcode.trim();
+        if (shortcode && !statusByShortcode.has(shortcode)) {
+          statusByShortcode.set(shortcode, item.status);
+        }
+      }
+    }
+    return statusByShortcode;
+  }, [matrixHistoryTasks]);
+
   const failedFastItems = useMemo(
     () =>
       (activeTask?.items ?? []).filter(
@@ -1453,7 +1483,8 @@ export function ReelsResearchFastPage({
                   <th className="py-3 px-3">Shortcode</th>
                   <th className="py-3 px-3">Analysis ID</th>
                   <th className="py-3 px-3">Shared Status</th>
-                  <th className="py-3 pl-3 pr-5">Saved Published Date</th>
+                  <th className="py-3 px-3">Saved Published Date</th>
+                  <th className="py-3 pl-3 pr-5">Matrix Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80 text-sm">
@@ -1531,7 +1562,7 @@ export function ReelsResearchFastPage({
                           </p>
                         )}
                       </td>
-                      <td className="py-2.5 pl-3 pr-5 align-middle whitespace-nowrap font-mono text-xs tabular-nums">
+                      <td className="py-2.5 px-3 align-middle whitespace-nowrap font-mono text-xs tabular-nums">
                         {savedDate === 'Unavailable' ? (
                           <span className="font-sans text-slate-400 dark:text-slate-500">
                             Unavailable
@@ -1541,6 +1572,25 @@ export function ReelsResearchFastPage({
                             {savedDate}
                           </span>
                         )}
+                      </td>
+                      <td className="py-2.5 pl-3 pr-5 align-middle whitespace-nowrap text-xs">
+                        {(() => {
+                          const matrixStatus = matrixStatusByShortcode.get(reel.shortcode);
+                          if (!matrixStatus) {
+                            return <span className="text-slate-400 dark:text-slate-500">Not started</span>;
+                          }
+                          const colorClass =
+                            matrixStatus === 'Completed'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : matrixStatus === 'Failed'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : matrixStatus === 'Processing'
+                                  ? 'text-indigo-600 dark:text-indigo-400'
+                                  : matrixStatus === 'Skipped'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-slate-600 dark:text-slate-400';
+                          return <span className={`font-semibold ${colorClass}`}>{matrixStatus}</span>;
+                        })()}
                       </td>
                     </tr>
                   );
