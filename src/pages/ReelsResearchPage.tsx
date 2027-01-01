@@ -528,6 +528,35 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     return () => { cancelled = true; };
   }, [isAuthenticated, currentUserId]);
 
+  // Refresh shared dates and both Matrix task histories when returning from another page/tab.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) return;
+    let cancelled = false;
+    const refreshSharedState = async () => {
+      if (document.visibilityState !== 'visible') return;
+      void loadHistory();
+      try {
+        const [renderTasks, localTasks] = await Promise.all([
+          fetchMatrixRunTasks(20),
+          fetchMatrixRunHistory(20, { expectedUserId: currentUserId }),
+        ]);
+        if (!cancelled && currentUserIdRef.current === currentUserId) {
+          setMatrixRunTasks(renderTasks);
+          setLocalMatrixRunTasks(localTasks);
+        }
+      } catch (err) {
+        if (!cancelled) console.warn('[Reels Research] Unable to refresh shared Matrix state:', err);
+      }
+    };
+    window.addEventListener('focus', refreshSharedState);
+    document.addEventListener('visibilitychange', refreshSharedState);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', refreshSharedState);
+      document.removeEventListener('visibilitychange', refreshSharedState);
+    };
+  }, [isAuthenticated, currentUserId, loadHistory]);
+
   const localMatrixQueueRunning = localMatrixRunTasks.some((task) =>
     task.status === 'Queued' || task.status === 'Processing'
   );
@@ -573,6 +602,14 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
       window.clearInterval(timer);
     };
   }, [isAuthenticated, currentUserId, queueRunning]);
+
+  const previousQueueRunningRef = useRef(queueRunning);
+  useEffect(() => {
+    if (previousQueueRunningRef.current && !queueRunning) {
+      void loadHistory();
+    }
+    previousQueueRunningRef.current = queueRunning;
+  }, [queueRunning, loadHistory]);
 
   const allRows = useMemo(
     () => flattenCompetitorReels(historyItems),
