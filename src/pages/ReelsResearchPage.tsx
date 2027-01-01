@@ -27,6 +27,11 @@ import {
   fetchPubRunTasks,
   type PubRunTask,
 } from '../services/pubRunTaskService';
+import {
+  createMatrixRunTask,
+  fetchMatrixRunTasks,
+  type MatrixRunTask,
+} from '../services/matrixRunTaskService';
 import type {
   CompetitorAnalysisRecord,
   NavPage,
@@ -233,7 +238,11 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(() => new Set());
   const [pubRunTasks, setPubRunTasks] = useState<PubRunTask[]>([]);
   const [queueSubmitting, setQueueSubmitting] = useState(false);
+  const [matrixRunTasks, setMatrixRunTasks] = useState<MatrixRunTask[]>([]);
+  const [matrixQueueSubmitting, setMatrixQueueSubmitting] = useState(false);
   const queueRunning = pubRunTasks.some((task) => task.status === 'queued' || task.status === 'processing');
+  const matrixQueueRunning = matrixRunTasks.some((task) => task.status === 'queued' || task.status === 'processing');
+  const anyQueueRunning = queueRunning || matrixQueueRunning;
   const queueProgress = useMemo(() => {
     const activeTasks = pubRunTasks.filter(
       (task) => task.status === 'queued' || task.status === 'processing'
@@ -292,6 +301,35 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     await enqueuePubRunTask(rowsToRun);
   };
 
+  const handleBulkMatrixRun = async () => {
+    const rowsToRun = allRows.filter(
+      (row) => selectedRowIds.has(row.id) && row.reelUrl
+    );
+    if (anyQueueRunning || queueSubmitting || matrixQueueSubmitting || rowsToRun.length === 0) return;
+    setMatrixQueueSubmitting(true);
+    try {
+      const task = await createMatrixRunTask(rowsToRun.map((row) => ({
+        analysisId: row.analysisId,
+        shortcode: row.shortcode,
+        reelUrl: row.reelUrl || '',
+        username: row.username,
+      })));
+      setMatrixRunTasks((previous) => [
+        task,
+        ...previous.filter((existing) => existing.id !== task.id),
+      ]);
+      setSelectedRowIds(new Set());
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to start Matrix Run. Please try again.'
+      );
+    } finally {
+      setMatrixQueueSubmitting(false);
+    }
+  };
+
   const toggleRowSelection = (rowId: string, checked: boolean) => {
     setSelectedRowIds((previous) => {
       const next = new Set(previous);
@@ -326,6 +364,8 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
       setSelectedRowIds(new Set());
       setPubRunTasks([]);
       setQueueSubmitting(false);
+      setMatrixRunTasks([]);
+      setMatrixQueueSubmitting(false);
     }
   }, [currentUserId]);
 
@@ -424,6 +464,52 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     };
   }, [isAuthenticated, currentUserId]);
 
+  // Restore Matrix Run task history independently from the publication-date queue.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) {
+      setMatrixRunTasks([]);
+      return;
+    }
+    let cancelled = false;
+    fetchMatrixRunTasks(20)
+      .then((tasks) => {
+        if (!cancelled && currentUserIdRef.current === currentUserId) {
+          setMatrixRunTasks(tasks);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn('[Matrix Run] Unable to restore task history:', err);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, currentUserId]);
+
+  // Render performs the Matrix extraction. Poll its durable task state while active.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId || !matrixQueueRunning) return;
+    let cancelled = false;
+    const pollTasks = async () => {
+      try {
+        const tasks = await fetchMatrixRunTasks(20);
+        if (!cancelled && currentUserIdRef.current === currentUserId) {
+          setMatrixRunTasks(tasks);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          console.warn('[Matrix Run] Task status refresh failed:', err);
+        }
+      }
+    };
+    const timer = window.setInterval(() => void pollTasks(), 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isAuthenticated, currentUserId, matrixQueueRunning]);
+
   // Poll only while this page is mounted. The actual scraper loop runs on the
   // backend, so navigating away or closing this tab does not cancel the task.
   useEffect(() => {
@@ -496,6 +582,33 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     }
     return states;
   }, [pubRunTasks]);
+
+  const matrixTaskStates = useMemo(() => {
+    const states: Record<string, {
+      status: 'waiting' | 'processing' | 'completed' | 'failed' | 'skipped';
+      error: string | null;
+    }> = {};
+    for (const task of matrixRunTasks) {
+      for (const item of task.items || []) {
+        const metadata = task.request_metadata?.item_metadata?.[item.normalized_url];
+        if (!metadata) continue;
+        const targets = metadata.analysisTargets?.length
+          ? metadata.analysisTargets
+          : [{ analysisId: metadata.analysisId, shortcode: metadata.shortcode }];
+        const status =
+          item.status === 'pending' ? 'waiting' :
+          item.status === 'processing' ? 'processing' :
+          item.status === 'completed' ? 'completed' :
+          item.status === 'skipped' ? 'skipped' : 'failed';
+        for (const target of targets) {
+          const key = `${target.analysisId}::${target.shortcode}`;
+          if (states[key]) continue;
+          states[key] = { status, error: item.error_message || null };
+        }
+      }
+    }
+    return states;
+  }, [matrixRunTasks]);
 
   const { filteredAndSortedRows, excludedUnavailableCount } = useMemo(() => {
     const rawQ = searchQuery.trim().toLowerCase();
@@ -701,17 +814,23 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
           <div className="text-xs text-slate-600 dark:text-slate-300">
             {queueRunning ? (
               <span className="font-semibold text-indigo-700 dark:text-indigo-300">Pub Run queue: {queueProgress.completed} of {queueProgress.total} processed. Working sequentially...</span>
+            ) : matrixQueueRunning ? (
+              <span className="font-semibold text-indigo-700 dark:text-indigo-300">Matrix Run: {matrixRunTasks.filter((task) => task.status === 'processing' || task.status === 'queued').reduce((sum, task) => sum + (Number(task.completed_items) || 0), 0)} of {matrixRunTasks.filter((task) => task.status === 'processing' || task.status === 'queued').reduce((sum, task) => sum + (Number(task.total_items) || 0), 0)} Reels processed on Render...</span>
             ) : (
-              <span>{selectedRowIds.size} Reels selected. Select multiple rows and run their publication dates together.</span>
+              <span>{selectedRowIds.size} Reels selected. Choose Pub Dates or Matrix Run for the selected Reels.</span>
             )}
           </div>
           <div className="flex items-center gap-2">
-            {selectedRowIds.size > 0 && !queueRunning && (
+            {selectedRowIds.size > 0 && !anyQueueRunning && (
               <button type="button" onClick={() => setSelectedRowIds(new Set())} className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800">Clear selection</button>
             )}
-            <button type="button" onClick={() => void handleBulkPubRun()} disabled={queueRunning || queueSubmitting || selectedRowIds.size === 0} className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">
+            <button type="button" onClick={() => void handleBulkPubRun()} disabled={anyQueueRunning || queueSubmitting || matrixQueueSubmitting || selectedRowIds.size === 0} className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed">
               {queueRunning || queueSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
               {queueSubmitting ? 'Queueing task...' : queueRunning ? 'Running on server...' : `Run Pub Dates (${selectedRowIds.size})`}
+            </button>
+            <button type="button" onClick={() => void handleBulkMatrixRun()} disabled={anyQueueRunning || queueSubmitting || matrixQueueSubmitting || selectedRowIds.size === 0} className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed">
+              {matrixQueueSubmitting || matrixQueueRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              {matrixQueueSubmitting ? 'Queueing Matrix Run...' : matrixQueueRunning ? 'Running on Render...' : `Matrix Run (${selectedRowIds.size})`}
             </button>
           </div>
         </div>
@@ -878,7 +997,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                 <thead>
                   <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                     <th scope="col" className="py-3.5 px-3 w-10">
-                      <input type="checkbox" aria-label="Select all visible Reels" checked={allVisibleSelected} onChange={(event) => handleSelectVisible(event.target.checked)} disabled={queueRunning || filteredAndSortedRows.every((row) => !row.reelUrl)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50" />
+                      <input type="checkbox" aria-label="Select all visible Reels" checked={allVisibleSelected} onChange={(event) => handleSelectVisible(event.target.checked)} disabled={anyQueueRunning || filteredAndSortedRows.every((row) => !row.reelUrl)} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50" />
                     </th>
                     <th scope="col" className="py-3.5 px-5 min-w-[230px]">
                       Reel URL
@@ -931,6 +1050,9 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                     <th scope="col" className="py-3.5 px-5 whitespace-nowrap">
                       Published Date
                     </th>
+                    <th scope="col" className="py-3.5 px-5 whitespace-nowrap">
+                      Matrix Status
+                    </th>
                     {rankingFilter === 'views-to-followers-ratio' && (
                       <th
                         scope="col"
@@ -953,13 +1075,14 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                           }
                         : undefined);
                     const pubRunBusy = pubRunState?.status === 'waiting' || pubRunState?.status === 'processing';
+                    const matrixRunState = matrixTaskStates[`${row.analysisId}::${row.shortcode}`];
                     return (
                       <tr
                         key={row.id}
                         className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                       >
                         <td className="py-3.5 px-3">
-                          <input type="checkbox" aria-label={`Select Reel ${row.shortcode || row.username}`} checked={selectedRowIds.has(row.id)} onChange={(event) => toggleRowSelection(row.id, event.target.checked)} disabled={!row.reelUrl || queueRunning} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50" />
+                          <input type="checkbox" aria-label={`Select Reel ${row.shortcode || row.username}`} checked={selectedRowIds.has(row.id)} onChange={(event) => toggleRowSelection(row.id, event.target.checked)} disabled={!row.reelUrl || anyQueueRunning} className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50" />
                         </td>
                         <td className="py-3.5 px-5 whitespace-nowrap">
                           {row.reelUrl && row.displayUrl ? (
@@ -1032,7 +1155,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                             <button
                               type="button"
                               onClick={() => void handlePubRun(row)}
-                              disabled={!row.reelUrl || pubRunBusy || queueRunning || queueSubmitting}
+                              disabled={!row.reelUrl || pubRunBusy || anyQueueRunning || queueSubmitting || matrixQueueSubmitting}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50 disabled:cursor-not-allowed"
                               title="Extract the actual Instagram Reel publication date"
                             >
@@ -1053,6 +1176,21 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
                             <p className="mt-1 max-w-[260px] whitespace-normal text-[11px] text-rose-600 dark:text-rose-400">
                               {pubRunState.error}
                             </p>
+                          )}
+                        </td>
+
+                        <td className="py-3.5 px-5 text-xs whitespace-nowrap">
+                          {matrixRunState ? (
+                            <div className="space-y-1">
+                              <span className={`font-semibold ${matrixRunState.status === 'completed' ? 'text-emerald-600 dark:text-emerald-400' : matrixRunState.status === 'failed' ? 'text-rose-600 dark:text-rose-400' : matrixRunState.status === 'skipped' ? 'text-slate-500 dark:text-slate-400' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                                {matrixRunState.status === 'waiting' ? 'Pending' : matrixRunState.status.charAt(0).toUpperCase() + matrixRunState.status.slice(1)}
+                              </span>
+                              {matrixRunState.error && matrixRunState.status === 'failed' && (
+                                <p className="max-w-[220px] whitespace-normal text-[10px] text-rose-600 dark:text-rose-400">{matrixRunState.error}</p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 dark:text-slate-500">Not started</span>
                           )}
                         </td>
 
