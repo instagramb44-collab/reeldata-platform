@@ -934,7 +934,10 @@ export function ReelsResearchFastPage({
       if (fastAbortRef.current === controller) {
         fastAbortRef.current = null;
       }
-      if (!controller.signal.aborted) {
+      // Starting is only the submission phase. startFastPolling replaces and
+      // aborts this controller after the task is created, so do not let that
+      // expected abort leave the button stuck in its loading state.
+      if (currentUserIdRef.current === userIdSnapshot) {
         setIsStartingFast(false);
       }
     }
