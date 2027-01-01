@@ -1483,7 +1483,7 @@ export function ReelsResearchFastPage({
                   <th className="py-3 px-3">Shortcode</th>
                   <th className="py-3 px-3">Analysis ID</th>
                   <th className="py-3 px-3">Shared Status</th>
-                  <th className="py-3 px-3">Saved Published Date</th>
+                  <th className="py-3 px-3">Published Date</th>
                   <th className="py-3 pl-3 pr-5">Matrix Status</th>
                 </tr>
               </thead>
