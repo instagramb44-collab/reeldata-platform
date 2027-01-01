@@ -28,6 +28,7 @@ export interface MatrixRunTaskItem {
 
 export interface MatrixRunTask {
   id: string;
+  created_at?: string;
   job_type?: 'matrix_run';
   status: MatrixRunTaskStatus;
   total_items: number;
