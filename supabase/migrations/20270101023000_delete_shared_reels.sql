@@ -24,8 +24,8 @@ begin
      or cardinality(p_shortcodes) > 100
      or exists (
        select 1
-       from unnest(p_shortcodes) as selected_shortcode
-       where selected_shortcode !~ '^[A-Za-z0-9_-]{5,20}$'
+       from unnest(p_shortcodes) as selected_shortcodes(value)
+       where value !~ '^[A-Za-z0-9_-]{5,20}$'
      ) then
     raise exception 'Provide between 1 and 100 valid Reel shortcodes'
       using errcode = '22023';
