@@ -865,33 +865,40 @@ export function ReelsResearchFastPage({
     return () => controller.abort();
   }, [isAuthenticated, currentUserId, startMatrixPolling]);
 
-  // Restore and refresh Render Matrix tasks as well as Local Helper tasks.
-  // This keeps Matrix Status consistent when a task was started from Reels Research.
+  // Restore Render Matrix history once when this page opens.
   useEffect(() => {
     if (!isAuthenticated || !currentUserId) {
       setRenderMatrixTasks([]);
       return;
     }
     let cancelled = false;
-    const loadRenderMatrixTasks = async () => {
+    fetchMatrixRunTasks(HISTORY_LIMIT).then((tasks) => {
+      if (!cancelled && currentUserIdRef.current === currentUserId) setRenderMatrixTasks(tasks);
+    }).catch((error) => {
+      if (!cancelled) console.warn('[Matrix Run] Unable to restore Render task history:', error);
+    });
+    return () => { cancelled = true; };
+  }, [isAuthenticated, currentUserId]);
+
+  const renderMatrixQueueRunning = renderMatrixTasks.some((task) =>
+    task.status === 'queued' || task.status === 'processing'
+  );
+
+  // Poll Render task history only while a Render Matrix task is active.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId || !renderMatrixQueueRunning) return;
+    let cancelled = false;
+    const poll = async () => {
       try {
         const tasks = await fetchMatrixRunTasks(HISTORY_LIMIT);
-        if (!cancelled && currentUserIdRef.current === currentUserId) {
-          setRenderMatrixTasks(tasks);
-        }
+        if (!cancelled && currentUserIdRef.current === currentUserId) setRenderMatrixTasks(tasks);
       } catch (error) {
-        if (!cancelled) {
-          console.warn('[Matrix Run] Unable to refresh Render task history:', error);
-        }
+        if (!cancelled) console.warn('[Matrix Run] Render task status refresh failed:', error);
       }
     };
-    void loadRenderMatrixTasks();
-    const timer = window.setInterval(() => void loadRenderMatrixTasks(), 2500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [isAuthenticated, currentUserId]);
+    const timer = window.setInterval(() => void poll(), 2500);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [isAuthenticated, currentUserId, renderMatrixQueueRunning]);
 
   const handleCreateHelperPairing = async () => {
     if (!isAuthenticated || !currentUserId || isCreatingHelperPairing) return;
