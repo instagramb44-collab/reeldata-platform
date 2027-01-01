@@ -880,6 +880,28 @@ export function ReelsResearchFastPage({
     return () => { cancelled = true; };
   }, [isAuthenticated, currentUserId]);
 
+  // Refresh shared Matrix task history when returning to this page from another tab/page.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) return;
+    let cancelled = false;
+    const refresh = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const tasks = await fetchMatrixRunTasks(HISTORY_LIMIT);
+        if (!cancelled && currentUserIdRef.current === currentUserId) setRenderMatrixTasks(tasks);
+      } catch (error) {
+        if (!cancelled) console.warn('[Matrix Run] Unable to refresh shared Render status:', error);
+      }
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [isAuthenticated, currentUserId]);
+
   const renderMatrixQueueRunning = renderMatrixTasks.some((task) =>
     task.status === 'queued' || task.status === 'processing'
   );
