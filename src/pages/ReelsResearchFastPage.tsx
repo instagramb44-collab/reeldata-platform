@@ -49,6 +49,7 @@ import {
   pollMatrixRunTaskUntilTerminal,
 } from '../services/matrixRunService';
 import type { MatrixRunTaskItem, MatrixRunTaskRecord } from '../services/matrixRunService';
+import { fetchMatrixRunTasks, type MatrixRunTask } from '../services/matrixRunTaskService';
 import type {
   EligibleFastReelRecord,
   PubRunFastTaskRecord,
@@ -220,6 +221,7 @@ export function ReelsResearchFastPage({
   const [matrixError, setMatrixError] = useState<string | null>(null);
   const [activeMatrixTask, setActiveMatrixTask] = useState<MatrixRunTaskRecord | null>(null);
   const [matrixHistoryTasks, setMatrixHistoryTasks] = useState<MatrixRunTaskRecord[]>([]);
+  const [renderMatrixTasks, setRenderMatrixTasks] = useState<MatrixRunTask[]>([]);
 
   // Slow fallback state (via POST /api/tasks/pub-run-fast/:taskId/run-failed-using-slow)
   const [isStartingSlow, setIsStartingSlow] = useState(false);
@@ -292,6 +294,7 @@ export function ReelsResearchFastPage({
       setMatrixError(null);
       setActiveMatrixTask(null);
       setMatrixHistoryTasks([]);
+      setRenderMatrixTasks([]);
       setIsStartingSlow(false);
       setSlowError(null);
       setSlowFallbackNotice(null);
@@ -862,6 +865,63 @@ export function ReelsResearchFastPage({
     return () => controller.abort();
   }, [isAuthenticated, currentUserId, startMatrixPolling]);
 
+  // Restore Render Matrix history once when this page opens.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) {
+      setRenderMatrixTasks([]);
+      return;
+    }
+    let cancelled = false;
+    fetchMatrixRunTasks(HISTORY_LIMIT).then((tasks) => {
+      if (!cancelled && currentUserIdRef.current === currentUserId) setRenderMatrixTasks(tasks);
+    }).catch((error) => {
+      if (!cancelled) console.warn('[Matrix Run] Unable to restore Render task history:', error);
+    });
+    return () => { cancelled = true; };
+  }, [isAuthenticated, currentUserId]);
+
+  // Refresh shared Matrix task history when returning to this page from another tab/page.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) return;
+    let cancelled = false;
+    const refresh = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const tasks = await fetchMatrixRunTasks(HISTORY_LIMIT);
+        if (!cancelled && currentUserIdRef.current === currentUserId) setRenderMatrixTasks(tasks);
+      } catch (error) {
+        if (!cancelled) console.warn('[Matrix Run] Unable to refresh shared Render status:', error);
+      }
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [isAuthenticated, currentUserId]);
+
+  const renderMatrixQueueRunning = renderMatrixTasks.some((task) =>
+    task.status === 'queued' || task.status === 'processing'
+  );
+
+  // Poll Render task history only while a Render Matrix task is active.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId || !renderMatrixQueueRunning) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const tasks = await fetchMatrixRunTasks(HISTORY_LIMIT);
+        if (!cancelled && currentUserIdRef.current === currentUserId) setRenderMatrixTasks(tasks);
+      } catch (error) {
+        if (!cancelled) console.warn('[Matrix Run] Render task status refresh failed:', error);
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 2500);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [isAuthenticated, currentUserId, renderMatrixQueueRunning]);
+
   const handleCreateHelperPairing = async () => {
     if (!isAuthenticated || !currentUserId || isCreatingHelperPairing) return;
     setIsCreatingHelperPairing(true);
@@ -1032,19 +1092,42 @@ export function ReelsResearchFastPage({
     }
   };
 
-  // Only failed Fast items (status === 'Failed' and itemType === 'published_date_fast') are retried by the backend endpoint.
+  // Matrix Status is shared across the Local Helper and Render workers.
+  // Prefer the newest task for a Reel, regardless of which page started it.
   const matrixStatusByShortcode = useMemo(() => {
-    const statusByShortcode = new Map<string, MatrixRunTaskItem['status']>();
+    const statusByShortcode = new Map<string, { status: string; createdAt: string }>();
+    const saveLatest = (shortcode: string, status: string, createdAt: string) => {
+      const normalized = shortcode.trim();
+      if (!normalized) return;
+      const previous = statusByShortcode.get(normalized);
+      const nextTime = Date.parse(createdAt) || 0;
+      const previousTime = previous ? Date.parse(previous.createdAt) || 0 : -1;
+      if (!previous || nextTime >= previousTime) {
+        statusByShortcode.set(normalized, { status, createdAt });
+      }
+    };
     for (const task of matrixHistoryTasks) {
       for (const item of task.items) {
-        const shortcode = item.shortcode.trim();
-        if (shortcode && !statusByShortcode.has(shortcode)) {
-          statusByShortcode.set(shortcode, item.status);
+        saveLatest(item.shortcode, item.status, task.createdAt);
+      }
+    }
+    for (const task of renderMatrixTasks) {
+      for (const item of task.items || []) {
+        const metadata = task.request_metadata?.item_metadata?.[item.normalized_url];
+        const targets = metadata?.analysisTargets?.length
+          ? metadata.analysisTargets
+          : [{ shortcode: metadata?.shortcode || '' }];
+        const status = item.status === 'pending' ? 'Pending'
+          : item.status === 'processing' ? 'Processing'
+          : item.status === 'completed' ? 'Completed'
+          : item.status === 'skipped' ? 'Skipped' : 'Failed';
+        for (const target of targets) {
+          saveLatest(target.shortcode, status, task.created_at || '');
         }
       }
     }
     return statusByShortcode;
-  }, [matrixHistoryTasks]);
+  }, [matrixHistoryTasks, renderMatrixTasks]);
 
   const failedFastItems = useMemo(
     () =>
@@ -1647,7 +1730,7 @@ export function ReelsResearchFastPage({
                       </td>
                       <td className="py-2.5 pl-3 pr-5 align-middle whitespace-nowrap text-xs">
                         {(() => {
-                          const matrixStatus = matrixStatusByShortcode.get(reel.shortcode);
+                          const matrixStatus = matrixStatusByShortcode.get(reel.shortcode)?.status;
                           if (!matrixStatus) {
                             return <span className="text-slate-400 dark:text-slate-500">Not started</span>;
                           }
