@@ -1319,8 +1319,8 @@ export function ReelsResearchFastPage({
                 )}
                 <span>
                   {isStartingFast
-                    ? 'Starting Fast Pub Run...'
-                    : 'Start Fast Pub Run'}
+                    ? 'Starting Date Run...'
+                    : 'Date Run'}
                 </span>
               </button>
               <button
@@ -1361,7 +1361,7 @@ export function ReelsResearchFastPage({
                 ) : (
                   <Trash2 className="w-4 h-4" aria-hidden="true" />
                 )}
-                <span>{isDeletingSelected ? 'Deleting Selected...' : 'Delete Selected'}</span>
+                <span>{isDeletingSelected ? 'Deleting Selected...' : 'Delete'}</span>
               </button>
             </div>
           </div>
@@ -2243,7 +2243,7 @@ export function ReelsResearchFastPage({
               No Reels Research tasks yet
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Select eligible Reels above and click Start Fast Pub Run.
+              Select eligible Reels above and click Date Run.
             </p>
           </div>
         ) : (
