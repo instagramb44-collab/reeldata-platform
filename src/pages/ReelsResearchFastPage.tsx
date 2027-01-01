@@ -934,7 +934,10 @@ export function ReelsResearchFastPage({
       if (fastAbortRef.current === controller) {
         fastAbortRef.current = null;
       }
-      if (!controller.signal.aborted) {
+      // Starting is only the submission phase. startFastPolling replaces and
+      // aborts this controller after the task is created, so do not let that
+      // expected abort leave the button stuck in its loading state.
+      if (currentUserIdRef.current === userIdSnapshot) {
         setIsStartingFast(false);
       }
     }
@@ -1483,7 +1486,7 @@ export function ReelsResearchFastPage({
                   <th className="py-3 px-3">Shortcode</th>
                   <th className="py-3 px-3">Analysis ID</th>
                   <th className="py-3 px-3">Shared Status</th>
-                  <th className="py-3 px-3">Saved Published Date</th>
+                  <th className="py-3 px-3">Published Date</th>
                   <th className="py-3 pl-3 pr-5">Matrix Status</th>
                 </tr>
               </thead>
