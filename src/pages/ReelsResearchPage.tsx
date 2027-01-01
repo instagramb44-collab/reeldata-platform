@@ -513,36 +513,40 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     };
   }, [isAuthenticated, currentUserId, matrixQueueRunning]);
 
-  // Restore and poll Local Helper Matrix history so runs started on Reels Research Fast
-  // are visible here as well. The two Matrix workers write to the same Reel records.
+  // Restore Local Helper Matrix history so runs started on Reels Research Fast appear here.
   useEffect(() => {
     if (!isAuthenticated || !currentUserId) {
       setLocalMatrixRunTasks([]);
       return;
     }
     let cancelled = false;
-    const loadLocalMatrixTasks = async () => {
+    fetchMatrixRunHistory(20, { expectedUserId: currentUserId }).then((tasks) => {
+      if (!cancelled && currentUserIdRef.current === currentUserId) setLocalMatrixRunTasks(tasks);
+    }).catch((err) => {
+      if (!cancelled) console.warn('[Matrix Run] Unable to restore Local Helper history:', err);
+    });
+    return () => { cancelled = true; };
+  }, [isAuthenticated, currentUserId]);
+
+  const localMatrixQueueRunning = localMatrixRunTasks.some((task) =>
+    task.status === 'Queued' || task.status === 'Processing'
+  );
+
+  // Poll the Local Helper queue only while a Local Helper Matrix task is active.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId || !localMatrixQueueRunning) return;
+    let cancelled = false;
+    const poll = async () => {
       try {
         const tasks = await fetchMatrixRunHistory(20, { expectedUserId: currentUserId });
-        if (!cancelled && currentUserIdRef.current === currentUserId) {
-          setLocalMatrixRunTasks(tasks);
-        }
+        if (!cancelled && currentUserIdRef.current === currentUserId) setLocalMatrixRunTasks(tasks);
       } catch (err) {
-        if (!cancelled) console.warn('[Matrix Run] Unable to restore Local Helper history:', err);
+        if (!cancelled) console.warn('[Matrix Run] Local Helper task status refresh failed:', err);
       }
     };
-    void loadLocalMatrixTasks();
-    const timer = window.setInterval(() => {
-      const hasActiveTask = localMatrixRunTasks.some((task) =>
-        task.status === 'Queued' || task.status === 'Processing'
-      );
-      if (hasActiveTask) void loadLocalMatrixTasks();
-    }, 2500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [isAuthenticated, currentUserId, localMatrixRunTasks]);
+    const timer = window.setInterval(() => void poll(), 2500);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [isAuthenticated, currentUserId, localMatrixQueueRunning]);
 
   // Poll only while this page is mounted. The actual scraper loop runs on the
   // backend, so navigating away or closing this tab does not cancel the task.
