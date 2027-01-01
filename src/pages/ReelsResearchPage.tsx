@@ -32,6 +32,7 @@ import {
   fetchMatrixRunTasks,
   type MatrixRunTask,
 } from '../services/matrixRunTaskService';
+import { fetchMatrixRunHistory, type MatrixRunTaskRecord as LocalMatrixRunTaskRecord } from '../services/matrixRunService';
 import type {
   CompetitorAnalysisRecord,
   NavPage,
@@ -239,6 +240,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
   const [pubRunTasks, setPubRunTasks] = useState<PubRunTask[]>([]);
   const [queueSubmitting, setQueueSubmitting] = useState(false);
   const [matrixRunTasks, setMatrixRunTasks] = useState<MatrixRunTask[]>([]);
+  const [localMatrixRunTasks, setLocalMatrixRunTasks] = useState<LocalMatrixRunTaskRecord[]>([]);
   const [matrixQueueSubmitting, setMatrixQueueSubmitting] = useState(false);
   const queueRunning = pubRunTasks.some((task) => task.status === 'queued' || task.status === 'processing');
   const matrixQueueRunning = matrixRunTasks.some((task) => task.status === 'queued' || task.status === 'processing');
@@ -365,6 +367,7 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
       setPubRunTasks([]);
       setQueueSubmitting(false);
       setMatrixRunTasks([]);
+      setLocalMatrixRunTasks([]);
       setMatrixQueueSubmitting(false);
     }
   }, [currentUserId]);
@@ -510,6 +513,37 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     };
   }, [isAuthenticated, currentUserId, matrixQueueRunning]);
 
+  // Restore and poll Local Helper Matrix history so runs started on Reels Research Fast
+  // are visible here as well. The two Matrix workers write to the same Reel records.
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) {
+      setLocalMatrixRunTasks([]);
+      return;
+    }
+    let cancelled = false;
+    const loadLocalMatrixTasks = async () => {
+      try {
+        const tasks = await fetchMatrixRunHistory(20, { expectedUserId: currentUserId });
+        if (!cancelled && currentUserIdRef.current === currentUserId) {
+          setLocalMatrixRunTasks(tasks);
+        }
+      } catch (err) {
+        if (!cancelled) console.warn('[Matrix Run] Unable to restore Local Helper history:', err);
+      }
+    };
+    void loadLocalMatrixTasks();
+    const timer = window.setInterval(() => {
+      const hasActiveTask = localMatrixRunTasks.some((task) =>
+        task.status === 'Queued' || task.status === 'Processing'
+      );
+      if (hasActiveTask) void loadLocalMatrixTasks();
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isAuthenticated, currentUserId, localMatrixRunTasks]);
+
   // Poll only while this page is mounted. The actual scraper loop runs on the
   // backend, so navigating away or closing this tab does not cancel the task.
   useEffect(() => {
@@ -587,7 +621,14 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
     const states: Record<string, {
       status: 'waiting' | 'processing' | 'completed' | 'failed' | 'skipped';
       error: string | null;
+      createdAt: string;
     }> = {};
+    const saveLatest = (key: string, status: 'waiting' | 'processing' | 'completed' | 'failed' | 'skipped', error: string | null, createdAt: string) => {
+      const previous = states[key];
+      if (!previous || (Date.parse(createdAt) || 0) >= (Date.parse(previous.createdAt) || 0)) {
+        states[key] = { status, error, createdAt };
+      }
+    };
     for (const task of matrixRunTasks) {
       for (const item of task.items || []) {
         const metadata = task.request_metadata?.item_metadata?.[item.normalized_url];
@@ -595,20 +636,31 @@ export function ReelsResearchPage({ onNavigate }: ReelsResearchPageProps) {
         const targets = metadata.analysisTargets?.length
           ? metadata.analysisTargets
           : [{ analysisId: metadata.analysisId, shortcode: metadata.shortcode }];
-        const status =
-          item.status === 'pending' ? 'waiting' :
-          item.status === 'processing' ? 'processing' :
-          item.status === 'completed' ? 'completed' :
-          item.status === 'skipped' ? 'skipped' : 'failed';
+        const status = item.status === 'pending' ? 'waiting'
+          : item.status === 'processing' ? 'processing'
+          : item.status === 'completed' ? 'completed'
+          : item.status === 'skipped' ? 'skipped' : 'failed';
         for (const target of targets) {
-          const key = `${target.analysisId}::${target.shortcode}`;
-          if (states[key]) continue;
-          states[key] = { status, error: item.error_message || null };
+          saveLatest(`${target.analysisId}::${target.shortcode}`, status, item.error_message || null, task.created_at || '');
+        }
+      }
+    }
+    for (const task of localMatrixRunTasks) {
+      for (const item of task.items || []) {
+        const status = item.status === 'Pending' ? 'waiting'
+          : item.status === 'Processing' ? 'processing'
+          : item.status === 'Completed' ? 'completed'
+          : item.status === 'Skipped' ? 'skipped' : 'failed';
+        // The shared Reel shortcode is the stable cross-page identity for Local Helper tasks.
+        for (const row of allRows) {
+          if (row.shortcode === item.shortcode) {
+            saveLatest(`${row.analysisId}::${row.shortcode}`, status, item.errorMessage, task.createdAt);
+          }
         }
       }
     }
     return states;
-  }, [matrixRunTasks]);
+  }, [matrixRunTasks, localMatrixRunTasks, allRows]);
 
   const { filteredAndSortedRows, excludedUnavailableCount } = useMemo(() => {
     const rawQ = searchQuery.trim().toLowerCase();
