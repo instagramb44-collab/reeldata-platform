@@ -39,6 +39,14 @@ import {
   PubRunFastTaskError,
   runFailedFastReelsUsingSlow,
 } from '../services/pubRunFastTaskService';
+import {
+  createMatrixRunTask,
+  fetchMatrixRunHistory,
+  isTerminalMatrixRunStatus,
+  MatrixRunError,
+  pollMatrixRunTaskUntilTerminal,
+} from '../services/matrixRunService';
+import type { MatrixRunTaskRecord } from '../services/matrixRunService';
 import type {
   EligibleFastReelRecord,
   PubRunFastTaskRecord,
@@ -194,6 +202,9 @@ export function ReelsResearchFastPage({
   const [fastError, setFastError] = useState<string | null>(null);
   const [activeTask, setActiveTask] = useState<PubRunFastTaskRecord | null>(null);
   const [isLoadingTaskDetail, setIsLoadingTaskDetail] = useState(false);
+  const [isStartingMatrix, setIsStartingMatrix] = useState(false);
+  const [matrixError, setMatrixError] = useState<string | null>(null);
+  const [activeMatrixTask, setActiveMatrixTask] = useState<MatrixRunTaskRecord | null>(null);
 
   // Slow fallback state (via POST /api/tasks/pub-run-fast/:taskId/run-failed-using-slow)
   const [isStartingSlow, setIsStartingSlow] = useState(false);
@@ -215,6 +226,8 @@ export function ReelsResearchFastPage({
   const slowAbortRef = useRef<AbortController | null>(null);
   const historyAbortRef = useRef<AbortController | null>(null);
   const detailAbortRef = useRef<AbortController | null>(null);
+  const matrixAbortRef = useRef<AbortController | null>(null);
+  const matrixHistoryAbortRef = useRef<AbortController | null>(null);
   const eligibleRefreshTimersRef = useRef<number[]>([]);
 
   currentUserIdRef.current = currentUserId;
@@ -232,6 +245,10 @@ export function ReelsResearchFastPage({
     historyAbortRef.current = null;
     detailAbortRef.current?.abort();
     detailAbortRef.current = null;
+    matrixAbortRef.current?.abort();
+    matrixAbortRef.current = null;
+    matrixHistoryAbortRef.current?.abort();
+    matrixHistoryAbortRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -254,6 +271,9 @@ export function ReelsResearchFastPage({
       setFastError(null);
       setActiveTask(null);
       setIsLoadingTaskDetail(false);
+      setIsStartingMatrix(false);
+      setMatrixError(null);
+      setActiveMatrixTask(null);
       setIsStartingSlow(false);
       setSlowError(null);
       setSlowFallbackNotice(null);
@@ -568,6 +588,52 @@ export function ReelsResearchFastPage({
     [onAddToast, loadEligibleReels, refreshEligibleReelsAfterTask]
   );
 
+  const startMatrixPolling = useCallback(
+    async (taskId: string, userIdSnapshot: string) => {
+      matrixAbortRef.current?.abort();
+      const controller = new AbortController();
+      matrixAbortRef.current = controller;
+      try {
+        const finalTask = await pollMatrixRunTaskUntilTerminal(taskId, {
+          signal: controller.signal,
+          expectedUserId: userIdSnapshot,
+          onProgress: (updatedTask) => {
+            if (controller.signal.aborted || currentUserIdRef.current !== userIdSnapshot) return;
+            setActiveMatrixTask(updatedTask);
+          },
+        });
+        if (controller.signal.aborted || currentUserIdRef.current !== userIdSnapshot) return;
+        setActiveMatrixTask(finalTask);
+        refreshEligibleReelsAfterTask();
+        if (finalTask.status === 'Completed') {
+          onAddToast?.({
+            type: 'success',
+            title: 'Matrix Run completed',
+            message: `Extracted engagement metrics for ${finalTask.completedCount} of ${finalTask.totalCount} Reels.`,
+          });
+        } else if (finalTask.status === 'Partially Completed') {
+          onAddToast?.({
+            type: 'warning',
+            title: 'Matrix Run partially completed',
+            message: `${finalTask.completedCount} completed, ${finalTask.failedCount} unavailable or failed.`,
+          });
+        } else if (finalTask.status === 'Failed') {
+          onAddToast?.({
+            type: 'error',
+            title: 'Matrix Run failed',
+            message: finalTask.errorMessage || 'Unable to extract engagement metrics.',
+          });
+        }
+      } catch (error) {
+        if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return;
+        setMatrixError(error instanceof MatrixRunError ? error.message : 'Unable to poll Matrix Run task.');
+      } finally {
+        if (matrixAbortRef.current === controller) matrixAbortRef.current = null;
+      }
+    },
+    [onAddToast, refreshEligibleReelsAfterTask]
+  );
+
   const loadTaskById = useCallback(
     async (
       taskId: string,
@@ -707,6 +773,32 @@ export function ReelsResearchFastPage({
     };
   }, [loadHistory]);
 
+  useEffect(() => {
+    if (!isAuthenticated || !currentUserId) {
+      setActiveMatrixTask(null);
+      return;
+    }
+    const userIdSnapshot = currentUserId;
+    matrixHistoryAbortRef.current?.abort();
+    const controller = new AbortController();
+    matrixHistoryAbortRef.current = controller;
+    void fetchMatrixRunHistory(HISTORY_LIMIT, {
+      signal: controller.signal,
+      expectedUserId: userIdSnapshot,
+    }).then((tasks) => {
+      if (controller.signal.aborted || currentUserIdRef.current !== userIdSnapshot) return;
+      setActiveMatrixTask(tasks[0] || null);
+      const running = tasks.find((task) => !isTerminalMatrixRunStatus(task.status));
+      if (running) void startMatrixPolling(running.id, userIdSnapshot);
+    }).catch((error) => {
+      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return;
+      setMatrixError(error instanceof MatrixRunError ? error.message : 'Unable to load Matrix Run history.');
+    }).finally(() => {
+      if (matrixHistoryAbortRef.current === controller) matrixHistoryAbortRef.current = null;
+    });
+    return () => controller.abort();
+  }, [isAuthenticated, currentUserId, startMatrixPolling]);
+
   const handleCreateHelperPairing = async () => {
     if (!isAuthenticated || !currentUserId || isCreatingHelperPairing) return;
     setIsCreatingHelperPairing(true);
@@ -718,8 +810,8 @@ export function ReelsResearchFastPage({
       setHelperPairingExpiresAt(pairing.expiresAt);
       onAddToast?.({
         type: 'success',
-        title: 'Fast Helper code created',
-        message: 'Enter this one-time code in the Fast Helper pairing command on your Windows laptop.',
+        title: 'Local Helper pairing code created',
+        message: 'Enter this one-time code in the Local Helper pairing command on your Windows laptop. The paired worker handles Fast Pub Run and Matrix Run.',
       });
     } catch (err) {
       const message = err instanceof PubRunFastTaskError
@@ -829,6 +921,47 @@ export function ReelsResearchFastPage({
       if (!controller.signal.aborted) {
         setIsStartingFast(false);
       }
+    }
+  };
+
+  const handleStartMatrixRun = async () => {
+    if (!isAuthenticated || !currentUserId) return;
+    if (selectedEligibleReels.length === 0) {
+      setMatrixError('Select at least one Reel to start Matrix Run.');
+      return;
+    }
+    if (selectedEligibleReels.length > MAX_FAST_TASK_ITEMS) {
+      setMatrixError(`Maximum ${MAX_FAST_TASK_ITEMS} Reels allowed per Matrix Run task.`);
+      return;
+    }
+    const userIdSnapshot = currentUserId;
+    setIsStartingMatrix(true);
+    setMatrixError(null);
+    try {
+      const task = await createMatrixRunTask(
+        selectedEligibleReels.map((reel) => ({
+          reelUrl: reel.reelUrl,
+          username: reel.username,
+          shortcode: reel.shortcode,
+          analysisId: reel.analysisId,
+        })),
+        { expectedUserId: userIdSnapshot }
+      );
+      if (currentUserIdRef.current !== userIdSnapshot) return;
+      setActiveMatrixTask(task);
+      setSelectedKeys(new Set());
+      onAddToast?.({
+        type: 'info',
+        title: 'Matrix Run started',
+        message: `Queued ${task.totalCount} ${task.totalCount === 1 ? 'Reel' : 'Reels'} for local engagement extraction.`,
+      });
+      if (!isTerminalMatrixRunStatus(task.status)) void startMatrixPolling(task.id, userIdSnapshot);
+    } catch (error) {
+      const message = error instanceof MatrixRunError ? error.message : 'Unable to start Matrix Run.';
+      setMatrixError(message);
+      onAddToast?.({ type: 'error', title: 'Matrix Run error', message });
+    } finally {
+      setIsStartingMatrix(false);
     }
   };
 
@@ -1109,8 +1242,41 @@ export function ReelsResearchFastPage({
                     : 'Start Fast Pub Run'}
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={handleStartMatrixRun}
+                disabled={
+                  isStartingMatrix ||
+                  (activeMatrixTask !== null && !isTerminalMatrixRunStatus(activeMatrixTask.status)) ||
+                  isStartingFast ||
+                  isStartingSlow ||
+                  selectedEligibleReels.length === 0 ||
+                  selectedEligibleReels.length > MAX_FAST_TASK_ITEMS
+                }
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-600/50 text-white text-xs sm:text-sm font-medium shadow-xs transition-colors disabled:cursor-not-allowed"
+              >
+                {isStartingMatrix ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <BarChart3 className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>{
+                  isStartingMatrix
+                    ? 'Starting Matrix Run...'
+                    : activeMatrixTask && !isTerminalMatrixRunStatus(activeMatrixTask.status)
+                      ? 'Matrix Run in progress'
+                      : 'Matrix Run'
+                }</span>
+              </button>
             </div>
           </div>
+
+          {matrixError && (
+            <div role="alert" className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{matrixError}</span>
+            </div>
+          )}
 
           {fastError && (
             <div
@@ -1392,10 +1558,10 @@ export function ReelsResearchFastPage({
       >
         <div>
           <h2 id="fast-helper-pairing-heading" className="text-base font-semibold text-slate-900 dark:text-white">
-            Local Helper — Fast Pub Run
+            Local Helper — Fast Pub Run and Matrix Run
           </h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Pair this laptop to process Fast tasks using its existing Chrome Instagram session. This is separate from Instagram Connection and does not transfer cookies or session data.
+            Pair this laptop once to process Fast Pub Run and Matrix Run using its existing Chrome Instagram session. Keep the Local Helper worker running while either task is queued. This is separate from Instagram Connection and does not transfer cookies or session data.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -1420,7 +1586,7 @@ export function ReelsResearchFastPage({
         </div>
         {helperPairingCode && (
           <div className="rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50/60 dark:bg-indigo-950/20 p-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-indigo-700 dark:text-indigo-300">One-time Fast pairing code</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-indigo-700 dark:text-indigo-300">One-time Local Helper pairing code</p>
             <p className="mt-1 font-mono text-2xl font-bold tracking-[0.18em] text-slate-900 dark:text-white">{helperPairingCode}</p>
             <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
               Expires {new Date(helperPairingExpiresAt || '').toLocaleTimeString()} — enter it only in the Local Helper CMD window. Do not share it.
@@ -1428,6 +1594,76 @@ export function ReelsResearchFastPage({
           </div>
         )}
       </section>
+
+      {activeMatrixTask && (
+        <section aria-labelledby="matrix-processing-heading" className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 id="matrix-processing-heading" className="font-display text-base font-semibold text-slate-900 dark:text-white">Matrix Run — Engagement Extraction</h3>
+                <span className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                  activeMatrixTask.status === 'Completed'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300'
+                    : activeMatrixTask.status === 'Failed' || activeMatrixTask.status === 'Partially Completed'
+                      ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300'
+                      : 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-900 dark:bg-indigo-950/30 dark:text-indigo-300'
+                }`}>{activeMatrixTask.status}</span>
+              </div>
+              <p className="mt-1 text-xs font-mono text-slate-500 dark:text-slate-400">Task ID: {activeMatrixTask.id}</p>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Local Chrome • batches of 5</p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              ['Total', activeMatrixTask.totalCount],
+              ['Pending', activeMatrixTask.pendingCount],
+              ['Processing', activeMatrixTask.processingCount],
+              ['Completed', activeMatrixTask.completedCount],
+              ['Failed', activeMatrixTask.failedCount],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 px-3 py-2">
+                <p className="text-[11px] uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
+                <p className="mt-1 text-lg font-mono font-semibold text-slate-900 dark:text-white">{value}</p>
+              </div>
+            ))}
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div className="h-full rounded-full bg-emerald-600 transition-all" style={{ width: `${activeMatrixTask.totalCount ? Math.round(((activeMatrixTask.completedCount + activeMatrixTask.failedCount) / activeMatrixTask.totalCount) * 100) : 0}%` }} />
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Extracting Likes, Comments and Shares. Missing Instagram metrics remain blank; existing saved values are preserved.</p>
+          {activeMatrixTask.items.length > 0 && (
+            <div className="max-h-[320px] overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+              <table className="w-full min-w-[650px] text-left text-xs">
+                <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">Reel</th>
+                    <th className="px-3 py-2">Username</th>
+                    <th className="px-3 py-2 text-right">Likes</th>
+                    <th className="px-3 py-2 text-right">Comments</th>
+                    <th className="px-3 py-2 text-right">Shares</th>
+                    <th className="px-3 py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                  {activeMatrixTask.items.map((item) => (
+                    <tr key={item.id}>
+                      <td className="px-3 py-2">
+                        <a href={item.reelUrl} target="_blank" rel="noopener noreferrer" className="font-mono text-indigo-600 dark:text-indigo-400 hover:underline" title={item.reelUrl}>{item.shortcode || 'Open Reel'}</a>
+                      </td>
+                      <td className="px-3 py-2 whitespace-nowrap">{item.username ? '@' + item.username : '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums">{item.likes ?? '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums">{item.comments ?? '—'}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums">{item.shares ?? '—'}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{item.status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {activeMatrixTask.errorMessage && <p className="text-xs text-rose-600 dark:text-rose-400">{activeMatrixTask.errorMessage}</p>}
+        </section>
+      )}
 
       {/* Processing & Results Section */}
       {isLoadingTaskDetail && !activeTask && (
