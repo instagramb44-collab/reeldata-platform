@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Search,
   Square,
+  Trash2,
   X,
   Zap,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import {
   CompetitorAnalysisError,
+  deleteSharedReelsFromDataset,
   fetchCompetitorAnalysisHistoryFromPlatform,
 } from '../services/competitorAnalysisService';
 import {
@@ -203,6 +205,8 @@ export function ReelsResearchFastPage({
   const [usernameFilter, setUsernameFilter] = useState<string>('all');
   const [dateFilter, setDateFilter] = useState<EligibleDateFilter>('all');
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Fast task submission & polling state
   const [isStartingFast, setIsStartingFast] = useState(false);
@@ -275,6 +279,8 @@ export function ReelsResearchFastPage({
       setUsernameFilter('all');
       setDateFilter('all');
       setSelectedKeys(new Set());
+      setIsDeletingSelected(false);
+      setDeleteError(null);
       setIsStartingFast(false);
       setIsCreatingHelperPairing(false);
       setHelperPairingCode(null);
@@ -492,6 +498,47 @@ export function ReelsResearchFastPage({
 
   const handleClearSelection = () => {
     setSelectedKeys(new Set());
+  };
+
+  const handleDeleteSelectedReels = async () => {
+    const shortcodes = Array.from(new Set(
+      selectedEligibleReels.map((reel) => reel.shortcode).filter(Boolean)
+    ));
+    if (isDeletingSelected || shortcodes.length === 0) return;
+
+    const confirmed = window.confirm(
+      `Permanently delete ${shortcodes.length} selected Reel${shortcodes.length === 1 ? '' : 's'} from your shared dataset?\\n\\nThis removes them from Reels Research and Extracted Engagement, including saved published dates and engagement metrics. This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    const userIdSnapshot = currentUserId;
+    setIsDeletingSelected(true);
+    setDeleteError(null);
+    try {
+      const deletedCount = await deleteSharedReelsFromDataset(shortcodes);
+      if (currentUserIdRef.current !== userIdSnapshot) return;
+      if (deletedCount === 0) {
+        setDeleteError('No matching saved Reels were found. Refresh the page and try again.');
+        await loadEligibleReels();
+        return;
+      }
+      setSelectedKeys(new Set());
+      await loadEligibleReels();
+      onAddToast?.({
+        type: 'success',
+        title: 'Selected Reels deleted',
+        message: `Deleted ${shortcodes.length} selected Reel${shortcodes.length === 1 ? '' : 's'} from the shared dataset. They are removed from Reels Research and Extracted Engagement.`,
+      });
+    } catch (err) {
+      if (currentUserIdRef.current !== userIdSnapshot) return;
+      const message = err instanceof CompetitorAnalysisError
+        ? err.message
+        : 'Unable to delete the selected Reels. Please try again.';
+      setDeleteError(message);
+      onAddToast?.({ type: 'error', title: 'Unable to delete Reels', message });
+    } finally {
+      if (currentUserIdRef.current === userIdSnapshot) setIsDeletingSelected(false);
+    }
   };
 
   const visibleAllSelected =
@@ -1163,7 +1210,7 @@ export function ReelsResearchFastPage({
             <button
               type="button"
               onClick={() => void loadEligibleReels()}
-              disabled={eligibleLoading}
+              disabled={eligibleLoading || isDeletingSelected}
               className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
             >
               <RefreshCw
@@ -1259,6 +1306,7 @@ export function ReelsResearchFastPage({
                 disabled={
                   isStartingFast ||
                   isStartingSlow ||
+                  isDeletingSelected ||
                   selectedEligibleReels.length === 0 ||
                   selectedEligibleReels.length > MAX_FAST_TASK_ITEMS
                 }
@@ -1283,6 +1331,7 @@ export function ReelsResearchFastPage({
                   (activeMatrixTask !== null && !isTerminalMatrixRunStatus(activeMatrixTask.status)) ||
                   isStartingFast ||
                   isStartingSlow ||
+                  isDeletingSelected ||
                   selectedEligibleReels.length === 0 ||
                   selectedEligibleReels.length > MAX_FAST_TASK_ITEMS
                 }
@@ -1301,8 +1350,28 @@ export function ReelsResearchFastPage({
                       : 'Matrix Run'
                 }</span>
               </button>
+              <button
+                type="button"
+                onClick={() => void handleDeleteSelectedReels()}
+                disabled={isDeletingSelected || selectedEligibleReels.length === 0}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-rose-600/50 text-white text-xs sm:text-sm font-medium shadow-xs transition-colors disabled:cursor-not-allowed"
+              >
+                {isDeletingSelected ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>{isDeletingSelected ? 'Deleting Selected...' : 'Delete Selected'}</span>
+              </button>
             </div>
           </div>
+
+          {deleteError && (
+            <div role="alert" className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{deleteError}</span>
+            </div>
+          )}
 
           {matrixError && (
             <div role="alert" className="rounded-xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300">
