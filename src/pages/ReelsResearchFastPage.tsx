@@ -507,7 +507,7 @@ export function ReelsResearchFastPage({
     if (isDeletingSelected || shortcodes.length === 0) return;
 
     const confirmed = window.confirm(
-      `Permanently delete ${shortcodes.length} selected Reel${shortcodes.length === 1 ? '' : 's'} from your shared dataset?\\n\\nThis removes them from Reels Research and Extracted Engagement, including saved published dates and engagement metrics. This action cannot be undone.`
+      `Permanently delete ${shortcodes.length} selected Reel${shortcodes.length === 1 ? '' : 's'} from your shared dataset?\n\nThis removes them from Reels Research and Extracted Engagement, including saved published dates and engagement metrics. This action cannot be undone.`
     );
     if (!confirmed) return;
 
